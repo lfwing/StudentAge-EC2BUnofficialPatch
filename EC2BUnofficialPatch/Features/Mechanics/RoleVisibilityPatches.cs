@@ -101,15 +101,23 @@ namespace EC2BUnofficialPatch.Features.Mechanics
             EffectExtensionData.Patch(harmony, typeof(BaseView), "OnUpdateEventListeners", p, postfix: nameof(PhotoListeners));
             EffectExtensionData.Patch(harmony, typeof(KZonePageMsgView), "Refresh", p, prefix: nameof(MessageReply));
         }
-        private static bool Matches(List<float> e) => e != null && e.Count >= 2 &&
-            ((e[0] == 22 && e[1] == 999) || (e[0] == 23 && e[1] == 3));
+        // 22/999 is a shared native family: mode 1 must reach EffectorNpc.
+        // Ownership precedes validation, and is identical for factory/run/text.
+        private static bool Matches(List<float> e) => e != null && e.Count >= 3 &&
+            ((e[0] == 22 && e[1] == 999 && (e[2] == 2 || e[2] == 3)) ||
+             (e[0] == 23 && e[1] == 3 && (e[2] == 1 || e[2] == -1 || e[2] == 2 || e[2] == -2 || e[2] == 999 || e[2] == -999)));
         private static bool Valid(List<float> e) => e.Count == 4 && EffectExtensionData.Finite(e[3]) &&
             e[3] >= 0 && e[3] < int.MaxValue && e[3] == Math.Truncate(e[3]) &&
             (e[0] == 22 ? e[2] == 2 || e[2] == 3 : e[2] == 1 || e[2] == -1 || e[2] == 2 || e[2] == -2 || e[2] == 999 || e[2] == -999);
         internal static bool Factory(List<float> _effect, Effector _effector, int _toRoleId, int _fromRoleId, ref Effector __result)
         {
             if (!Matches(_effect)) return true;
-            __result = new EffectorSpecial(_effector, _effect) { toRoleId = _toRoleId, fromRoleId = _fromRoleId };
+            // Do not feed another family's array to the native Special constructor:
+            // type 999 reads [3] before our validation. Retain the native union type,
+            // raw diagnostics and predecessor, with an inert native fallback.
+            __result = new EffectorSpecial { type = int.MinValue, effector = _effector,
+                toRoleId = _toRoleId, fromRoleId = _fromRoleId };
+            EffectExtensionData.Set(__result, _effect);
             return false;
         }
         internal static bool Run(EffectorSpecial __instance)

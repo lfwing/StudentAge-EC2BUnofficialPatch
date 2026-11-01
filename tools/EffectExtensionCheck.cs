@@ -81,7 +81,7 @@ internal static partial class EffectExtensionCheck
         var textRows = JObject.Parse(File.ReadAllText(Path.Combine(args[3], "TextCfg.json"))).Properties()
             .ToDictionary(p => int.Parse(p.Name), p => new TextCfg { id = int.Parse(p.Name), text = (string)p.Value["text"] });
         typeof(Cfg).GetProperty("TextCfgMap").SetValue(null, textRows);
-        foreach (string name in new[] { "PersonAttrCfg", "PersonCfg", "ColorCfg", "PersonConstCfg", "OtherAttrCfg", "TraitsCfg" })
+        foreach (string name in new[] { "PersonAttrCfg", "PersonCfg", "ColorCfg", "PersonConstCfg", "OtherAttrCfg", "TraitsCfg", "FuncCfg" })
         {
             var property = typeof(Cfg).GetProperty(name + "Map");
             property.SetValue(null, JsonConvert.DeserializeObject(File.ReadAllText(Path.Combine(args[3], name + ".json")), property.PropertyType));
@@ -101,6 +101,7 @@ internal static partial class EffectExtensionCheck
         Equal(role.GetAttr(2), 2, "native 1001 ignores the 5-point threshold");
 
         SetupTraitFixture(fixture);
+        CaptureNativeDispatch(args[3]);
         var fix = new Harmony("qa.effects.attribute");
         T("Features.Effects.AttributeEffectModule").GetMethod("Load").Invoke(Activator.CreateInstance(T("Features.Effects.AttributeEffectModule"), true), new object[] { fix, null });
         var ext = new Harmony("qa.effects.extensions");

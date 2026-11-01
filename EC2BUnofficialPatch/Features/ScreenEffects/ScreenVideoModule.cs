@@ -128,7 +128,7 @@ namespace EC2BUnofficialPatch.Features.ScreenEffects
             if (cfg.effect == null) return;
             foreach (List<float> effect in cfg.effect)
             {
-                if (effect == null || effect.Count == 0 || (int)effect[0] != EffectId) continue;
+                if (effect == null || effect.Count == 0 || effect[0] != EffectId) continue;
                 if (!TryParse(effect, out ScreenVideoRequest request, out string error))
                 {
                     PatchLog.Warning($"1164屏幕视频扩展-编辑器预览指令无效：{error}");
@@ -150,7 +150,7 @@ namespace EC2BUnofficialPatch.Features.ScreenEffects
 
         private static bool GenEffectorPrefix(List<float> __0, Effector __1, int __2, int __3, ref Effector __result)
         {
-            if (__0 == null || __0.Count == 0 || (int)__0[0] != EffectId) return true;
+            if (__0 == null || __0.Count == 0 || __0[0] != EffectId) return true;
 
             ScreenVideoRequest request;
             if (!TryParse(__0, out request, out string error))
@@ -168,7 +168,9 @@ namespace EC2BUnofficialPatch.Features.ScreenEffects
         {
             request = default;
             error = null;
+            if (effect == null || effect.Count == 0 || effect[0] != EffectId) { error = "不是1164效果"; return false; }
             if (effect.Count < 2) { error = "缺少子命令（0=停止，1=播放）"; return false; }
+            if (effect[1] != 0 && effect[1] != 1) { error = "子命令必须是0或1"; return false; }
             int command = (int)effect[1];
             switch (command)
             {
@@ -176,7 +178,9 @@ namespace EC2BUnofficialPatch.Features.ScreenEffects
                     request = new ScreenVideoRequest { Stop = true };
                     return true;
                 case 1:
-                    if (effect.Count < 3 || effect[2] <= 0) { error = "1164,1 需要视频 id"; return false; }
+                    if (effect.Count < 3 || float.IsNaN(effect[2]) || float.IsInfinity(effect[2]) ||
+                        effect[2] <= 0 || (double)effect[2] > int.MaxValue || effect[2] != Math.Truncate(effect[2]))
+                    { error = "1164,1 需要int范围内的正整数视频 id"; return false; }
                     request = new ScreenVideoRequest { VideoId = (int)effect[2] };
                     return true;
                 default:

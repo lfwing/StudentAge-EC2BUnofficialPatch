@@ -1,11 +1,11 @@
-# UP 1.0.23.1 文档导航
+# UP 1.0.23.2 文档导航
 
 面向游戏1.94。以下入口说明当前实现；历史更新记录保留对应时期的版本号和方案，不应直接作为现行配置规范。
 
 ## 玩家
 
 - [安装、功能总览、完整cfg与常见问题](../README.md)
-- [1.0.23.1更新内容与迁移要点](../EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.1.md)
+- [1.0.23.2更新内容与迁移要点](../EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.2.md)
 - [单DLL、音频合并和旧版迁移](MERGE.md)
 - [自动更新与维护者发布步骤](AUTO_UPDATE.md)
 
@@ -21,6 +21,7 @@
 
 ## 开发与验证
 
+- [2026-11-01扩展入口复检纠错报告](RECHECK_REPORT_2026-11-01.md) · [扩展入口复检规则](../AGENTS.md#up-扩展入口复检规则)
 - [当前版本摘要](STATUS.md) · [详细状态](../EC2BUnofficialPatch/Docs/STATUS.md)
 - [模块架构](../EC2BUnofficialPatch/Docs/ARCHITECTURE.md) · [验证范围与未实机项](VALIDATION.md)
 - [1.0.23及更早历史记录](../EC2BUnofficialPatch/Docs/)

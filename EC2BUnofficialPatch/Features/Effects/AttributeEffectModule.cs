@@ -17,6 +17,7 @@ namespace EC2BUnofficialPatch.Features.Effects
             AccessTools.FieldRefAccess<Effector, List<float>>("effect");
 
         internal static List<float> Get(Effector effect) => Raw(effect);
+        internal static void Set(Effector effect, List<float> raw) => Raw(effect) = raw;
         internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
         internal static bool Attribute(float value) => Finite(value) && value == Math.Truncate(value) &&
             value >= 0 && value <= int.MaxValue && Cfg.PersonAttrCfgMap.ContainsKey((int)value);

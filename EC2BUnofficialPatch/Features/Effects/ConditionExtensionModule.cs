@@ -14,6 +14,8 @@ namespace EC2BUnofficialPatch.Features.Effects
         public IReadOnlyList<ModuleLogItem> LogItems => new[] { new ModuleLogItem("前提", "新前提扩展") };
         public void Load(Harmony harmony, PluginServices services)
         {
+            EffectExtensionData.Patch(harmony, typeof(CommonEvtMgr), "GenConditioner", typeof(ConditionExtensionPatches),
+                prefix: nameof(ConditionExtensionPatches.Factory), arguments: new[] { typeof(List<double>), typeof(Conditioner) });
             foreach (Type target in new[] { typeof(ConditionerRelation), typeof(ConditionerUI) })
             {
                 EffectExtensionData.Patch(harmony, target, "OnIsMatch", typeof(ConditionExtensionPatches), prefix: nameof(ConditionExtensionPatches.Match));
@@ -27,11 +29,25 @@ namespace EC2BUnofficialPatch.Features.Effects
     {
         private static readonly AccessTools.FieldRef<Conditioner, List<double>> Raw =
             AccessTools.FieldRefAccess<Conditioner, List<double>>("condition");
+        private static readonly AccessTools.FieldRef<Conditioner, Conditioner> Parent =
+            AccessTools.FieldRefAccess<Conditioner, Conditioner>("parent");
         private static readonly AccessTools.FieldRef<RoleMgr, RoleModel> Model =
             AccessTools.FieldRefAccess<RoleMgr, RoleModel>("model");
 
         private static bool Handles(List<double> c) => c != null && c.Count >= 2 &&
             ((c[0] == 7 && c[1] == 2) || (c[0] == 101 && c[1] == 100));
+
+        internal static bool Factory(List<double> _condition, Conditioner _conditioner, ref Conditioner __result)
+        {
+            if (!Handles(_condition) || _condition[0] != 101) return true;
+            // Native ConditionerUI reads [2] and narrows it to int in its constructor.
+            // Preserve the original double array (including malformed input) and AND
+            // predecessor without that read/cast; retain its MessagePack union type.
+            __result = new ConditionerUI { subType = 100 };
+            Raw(__result) = _condition;
+            Parent(__result) = _conditioner;
+            return false;
+        }
 
         internal static bool TryModId(double raw, out ulong id)
         {

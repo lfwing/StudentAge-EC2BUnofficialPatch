@@ -1,5 +1,11 @@
 # 架构说明
 
+## 扩展分发归属（2026-11-01）
+
+共享工厂补丁先判断协议归属，再校验参数；工厂、执行、说明使用一致的边界。RoleVisibilityPatches仅接管22/999/2、3和23/3的已定义模式，22/999/1必须留给原版EffectorNpc。可见性使用无参数EffectorSpecial、保留原始effect和前驱，原生type为惰性值，避免跨家族构造器先于校验读取参数。ConditionExtensionPatches为101/100创建无参数ConditionerUI并保留原始double和parent，避免缺项访问和大ModID的int窄化；原生联合序列化类型保持不变。
+
+新增DispatchBoundaryCheck同时验证原版工厂与扩展的互不误认，并通过原版状态写入验证关注解锁。规则及反例见项目根AGENTS.md；批量CFG构造对比不能替代Unity实机验证。
+
 ## 角色可见性、特质计时与控制台历史（2026-10-25）
 
 RoleAvailabilityModule保留社交过滤和考试池保护，增加RoleVisibilityPatches。RoleAvailabilityService的hiddenkzone只提供空间默认值，原cond仍为默认社交与考试准入条件。22/999通过SocialAvailable查询保存的指令决定，然后回退cond；23/3只修改已发布记录的显示决定。原KZoneData.datas/comments/thumbs/msgs不删除、不替换，发布和定时更新路径不挂过滤。

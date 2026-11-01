@@ -154,7 +154,7 @@ internal static partial class EffectExtensionCheck
         Run(23,3,-1,301); Check(!PostVisible(post),"single hide after bulk show takes precedence");
         Run(23,3,999,102); Check(PostVisible(post),"later bulk show overrides earlier single hide");
         Run(23,3,1,303); Check(zone.datas.Count==2,"unpublished reveal cannot create content");
-        zone.Post(303); var future=zone.datas[303];
+        Run(23,1,303); var future=zone.datas[303];
         Check(future.postTime>0,"native publisher still creates and timestamps hidden author's future post");
         Check(!PostVisible(future),"future post still follows hiddenkzone after role reveal");
         other.comments[9004]=new KZoneCommentData{id=9004,postTime=500};
@@ -173,6 +173,7 @@ internal static partial class EffectExtensionCheck
         Cfg.KZoneContentCfgMap[304]=new KZoneContentCfg{id=304,role=102};
         Check(!PostVisible(post) && PostVisible(future) && PostVisible(new KZoneContentData{id=304,postTime=600}),"JSON reload preserves decisions; bulk hide does not freeze items that were already hidden");
         Reset(); Check(PostVisible(post),"new save does not inherit visibility overrides");
+        VerifyDispatchBoundaries();
         visibility.UnpatchSelf();
         Check(zone.GetMsgs(0).Count==4,"disabling module restores native message list without deleting records");
     }

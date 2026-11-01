@@ -11,7 +11,7 @@
 - [Mod 作者快速接入](#五mod-作者快速接入) · [音频演出配置与指令](Features/Audio/ModAuthorTemplate/README.txt)
 - [音频播放监控](#六音频播放监控) · [CG 与立绘优化](#七cg-与立绘优化)
 - [构建方法](#八构建方法) · [常见问题](#九常见问题)
-- [1.0.23.1 更新内容](Docs/CHANGELOG_1.0.23.1.md) · [文档导航](../Docs/README.md) · [合并适配说明](../Docs/MERGE.md)
+- [1.0.23.2 更新内容](Docs/CHANGELOG_1.0.23.2.md) · [文档导航](../Docs/README.md) · [合并适配说明](../Docs/MERGE.md)
 
 # 一、简介
 
@@ -58,10 +58,10 @@ EC2BUnofficialPatch，一款适用于游戏《学生时代》，基于 BepInEx �
 - 控制台上下方向键调取历史命令，以及可选的启动自动打开控制台
 
 
-当前源码版本：**1.0.23.1**（玩家实际可用版本以创意工坊已发布内容为准）
+当前源码版本：**1.0.23.2**（玩家实际可用版本以创意工坊已发布内容为准）
 当前代码包对应游戏版本：**1.94**
 
-1.0.23.1 源码面向游戏 1.94，并沿用单 DLL 架构；包含近期效果、角色可见性及控制台历史等扩展。仓库中的版本号和更新清单不等于创意工坊已发布版本。
+1.0.23.2 源码面向游戏 1.94，并沿用单 DLL 架构；包含近期效果、角色可见性及控制台历史等扩展。仓库中的版本号和更新清单不等于创意工坊已发布版本。
 
 _本项目主要用于补充原版及 Mod 开发中实际遇到的兼容性与扩展需求。_
 
@@ -73,7 +73,7 @@ _本项目主要用于补充原版及 Mod 开发中实际遇到的兼容性与�
 - 普通玩家无需另装 BepInEx，也无需手动复制插件 DLL；订阅后还须在游戏内启用 Mod 并重启游戏。
 - 排查加载问题时，可查看游戏目录中的 `BepInEx/LogOutput.log`。
 
-常规安装请使用游戏创意工坊中的 UP 条目；具体订阅和启用步骤以[游戏 1.94 的官方公告](https://steamcommunity.com/app/1991040/allnews/)为准。GitHub 的 **Code → Download ZIP** 和 **Source code** 仅包含源码，不能作为游戏插件安装；本仓库 1.0.23.1 源码也不代表工坊已更新到该版本。
+常规安装请使用游戏创意工坊中的 UP 条目；具体订阅和启用步骤以[游戏 1.94 的官方公告](https://steamcommunity.com/app/1991040/allnews/)为准。GitHub 的 **Code → Download ZIP** 和 **Source code** 仅包含源码，不能作为游戏插件安装；本仓库 1.0.23.2 源码也不代表工坊已更新到该版本。
 
 ## 2.2 安装插件
 
@@ -84,7 +84,7 @@ _本项目主要用于补充原版及 Mod 开发中实际遇到的兼容性与�
 
 **现在只需订阅并启用 UP；不要再安装独立的 `LFBetterAudio.dll`。** 音频、音效、歌词和 1163 指令均由 UP 初始化和维护。旧 Mod 的 `BetterAudio/` 目录、`BetterAudio.json` 与 Timeline 文件名继续兼容，无需改名。
 
-从已发布的1.0.23升级到1.0.23.1时，按版本递增比较；曾手动安装1.0.24/1.0.25接手测试版的用户仍需手动更换一次，因为自动更新不执行版本回退。手动副本与工坊版本应只保留一个加载来源。旧第三方 DLL 若硬依赖 BA 的独立插件 GUID 或程序集，需要作者改为依赖 UP 后重新构建；不再提供分离版。
+从已发布的1.0.23升级到1.0.23.2时，按版本递增比较；曾手动安装1.0.24/1.0.25接手测试版的用户仍需手动更换一次，因为自动更新不执行版本回退。手动副本与工坊版本应只保留一个加载来源。旧第三方 DLL 若硬依赖 BA 的独立插件 GUID 或程序集，需要作者改为依赖 UP 后重新构建；不再提供分离版。
 
 首次运行后，UP 会生成配置文件：
 
@@ -136,7 +136,7 @@ BepInEx/plugins/EC2BUnofficialPatch/
 | Debug | AutoOpenGameConsole | 启动后自动打开原版控制台，默认关闭。 |
 | 更新 | 自动检查与退出安装 | 使用单DLL更新清单，校验大小和SHA-256，退出后替换。 |
 
-详细变更及验证边界见 [1.0.23.1更新记录](Docs/CHANGELOG_1.0.23.1.md)。
+详细变更及验证边界见 [1.0.23.2更新记录](Docs/CHANGELOG_1.0.23.2.md)。
 
 # 四、玩家常用功能
 
@@ -185,7 +185,7 @@ BepInEx/plugins/EC2BUnofficialPatch/
 
 ## 4.3 功能开关
 
-配置文件：`BepInEx/config/sa.EC2B.UnofficialPatch.cfg`。以下为1.0.23.1默认项；升级时优先保留已设置的当前项，并迁移旧分类和旧名称。
+配置文件：`BepInEx/config/sa.EC2B.UnofficialPatch.cfg`。以下为1.0.23.2默认项；升级时优先保留已设置的当前项，并迁移旧分类和旧名称。
 
 ```ini
 [优化]
@@ -749,7 +749,7 @@ Unity底层音频渠道
 python3 build.py --game "游戏目录" --bepinex "BepInEx/core目录"
 ```
 
-输出 `dist/merged/EC2BUnofficialPatch.dll`，发布候选位于 `dist/release/`；prepare_release.py按实际DLL同步根目录、release-manifests与dist/release中的update.json。插件/产品/文件版本为1.0.23.1，程序集绑定身份保留1.0.9.0。脚本不执行Git提交、推送或Release上传。
+输出 `dist/merged/EC2BUnofficialPatch.dll`，发布候选位于 `dist/release/`；prepare_release.py按实际DLL同步根目录、release-manifests与dist/release中的update.json。插件/产品/文件版本为1.0.23.2，程序集绑定身份保留1.0.9.0。脚本不执行Git提交、推送或Release上传。
 
 也可用标准工程：
 
