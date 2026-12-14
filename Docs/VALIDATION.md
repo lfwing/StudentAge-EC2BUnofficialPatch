@@ -141,3 +141,11 @@
 浏览器验证手填ID、空ID拒绝、空名称默认、交通入口单向补勾、清单和勾选双向移除、非法子地点拒绝、示范项目回填及000建议；完整导出的ZIP通过CRC和内容检查，移除父地点33时子地点31001/32001/33001仍保留。原PNG、CFG数据和当前工具脚本/readme保持；页面无控制台错误。预览和浏览器导出见qa/MapEditor-ChildId-Preview.png和qa/MapEditor-BrowserExport.zip。
 
 最终DLL大小 827904，SHA-256 f40f21a3bcc350eed6c379b9485f68ea884b417355707b8681b2b2dc52d936c6；三份清单、作者包与测试包一致。构建0错误、既有音频CS0414警告1个；尚未实机验收新清单的初始化与旧存档行为。
+
+## PR #5 事件 ID 兼容修订（2026-12-14，基于 1.0.23.2）
+
+- `dotnet run --project tools/EventCompatibilityTests/EventCompatibilityTests.csproj` 通过 129 项。其中 86 项为逻辑及临时文件系统检查，43 项为合成宿主加载和重载检查。详见[测试入口](../tools/EventCompatibilityTests/README.md)。
+- 三表覆盖已停用原号保留、重启反序、重新启用和新原版占位。v1 覆盖完整旧文件沿用、缺字段、重复键、无归属别名、交叉占位、标记存在但映射丢失、磁盘外部变化。临时目录中实际执行了替换与备份，并通过占用备份路径触发替换失败，旧文件未变。检查暂存清理、在用目录、旧代回收和退出清理。
+- 引用覆盖 `ActionCfg.expReward`、大小写变体、数字字符串、历史和事件变量。直接链接 UP 的加载前缀、F9 轮询与分发、普通 CFG 提供者。合成游戏加载器、键盘与配置类型验证加载期间源文件变化、无关编辑、同表别名保留、事件字典顺序、受影响批次拒绝及重试、增强配置只读选择、关闭和独立插件共存。
+- `dotnet run --project tools/UpdateTests.csproj` 通过 26 项。使用本地游戏与 BepInEx 只读引用构建 net472 Release，0 错误，既有音频字段 CS0414 警告 1 项。更新后的 `RuntimeCompatQA.cs` 仅编译，未执行。
+- 游戏 1.94 的 Assembly-CSharp SHA-256 为 `0d004b3a8c7fdd2ac41e4db099293db112d6b24dc2a14086e9c674283f1378ea`。只读核对了 ModCtrl 加载与合并、行动精通奖励、事件效果和历史条件及索引构建。未运行 Unity、实体 F9、自然入队、真实存读档、Windows/Mono 文件替换或实际插件共存。原 PR 的 1.0.22 集成记录仅适用于旧版，尤其不能用于证明当前 F9 行为。没有复制游戏或模组、安装或发布。

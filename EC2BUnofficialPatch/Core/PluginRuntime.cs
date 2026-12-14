@@ -143,7 +143,8 @@ namespace EC2BUnofficialPatch.Core
 
             // 必须在游戏开始读取 Workshop CFG 之前挂接。该补丁为每个 Mod 构建运行时 CFG 视图：
             // 有增强版时替代同名兼容 CFG；原版同名 CFG 不存在时也能主动注入。Workshop 原文件始终不修改。
-            if (PluginConfig.LoveDrawExternalResources.Value ||
+            if (PluginConfig.EventIdCompatibility.Value ||
+                PluginConfig.LoveDrawExternalResources.Value ||
                 PluginConfig.MinigameMechanics.Value ||
                 PluginConfig.JsonHotReload.Value ||
                 PluginConfig.MapExtend.Value ||
@@ -365,6 +366,15 @@ namespace EC2BUnofficialPatch.Core
             PatchLog.Debug($"底层服务模块-开始退出清理：reason={reason}");
 
             UpdateService.Stop();
+            try
+            {
+                Services.EventCompatibility.EventIdCompatibilityService.Shutdown();
+            }
+            catch (Exception exception)
+            {
+                PatchLog.Exception("机制模块-事件兼容缓存清理失败", exception);
+            }
+
             try
             {
                 LFBetterAudio.Plugin.Shutdown();

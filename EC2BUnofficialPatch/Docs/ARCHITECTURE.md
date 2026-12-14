@@ -341,3 +341,13 @@ MapExtendCompatibility以已安装Harmony补丁识别原版CFG捕获和楼层提
 独立MapExtendReload把地图/对象回调接入UP的JsonHotReloadApi，转换跨程序集结果类型，不重复注册原版CFG回调。UP热重载关闭时保留独立F9。独立运行时由持久GameObject驱动更新，游戏销毁BepInEx引导组件时不撤销补丁；退出时注销自身回调与补丁。两版的模板写出共用MapExtendAuthorTemplates，资源名称、路径、迁移和保留作者文件规则一致；独立工程的sync_from_up只用于主动同步，共享源码已物理带出，构建不需要UP工程。
 object-normal、object-click 为独立原版FuncModel容器，FuncSubData.isOpened保存明确true/false；无键代表没有覆写，Load/Clear清空旧会话状态。运行时刷新、悬停与实际点击使用同一覆写判定，背景归属仍是强制范围。
 删除场景只清理编辑工程里的绑定内容，不删除原磁盘文件；共享PNG、人物行以及全局MapCfg/BgCfg不会作为该场景独占资料删除。
+
+## 多 Mod 事件 ID 兼容
+
+`ModCfgOverridePatches.LoadModCfgsPrefix` 先记录原始来源并选择 UP 增强配置，再调用 `EventIdCompatibilityService.BeforeLoad`。首次进入时抓取原版/DLC 三张表的 ID 基线，按 activeMods 顺序构建完整计划；所有来源预检和缓存写入完成、固定映射落盘后才改变本次 loader 路径。后续 Mod 只选取已生成视图。失败时不应用部分映射。
+
+`CollisionPlan` 与 `ReferenceRules` 不依赖 Unity，可单独执行纯逻辑检查。前者维护所属关系、稳定别名和占位；后者只重写已核对的 CFG 字段/原版条件效果参数。独立插件遗留映射保留原路径，公开入口统一为 `Services.EventIdCompatibilityApi`。
+
+启动计划把用于生成视图的原文交给 `CaptureBaseBeforeModMerge`。F9 不重读映射、不执行新计划，也不调用 `CommonEvtMgr.InitEvtCfg`。普通 CFG 提供者先检查全部变化，再按变化表提交。需要重新分配、调整归属或重写引用时拒绝本批修改并提示重启。其他修改复用未变行的启动视图，在原字典位置更新已有记录。上游 F9 的注册、轮询、其他提供者和关闭兼容时的常规加载流程保持不变。
+
+`RegistryStore` 负责 v1 文件结构和原子替换，`CollisionPlan` 在分配前验证全部归属和别名占位。`CompatibilityCache` 用独占文件标记正在使用的目录，在准备失败、应用退出或下次启动时清理临时视图，映射独立保存。

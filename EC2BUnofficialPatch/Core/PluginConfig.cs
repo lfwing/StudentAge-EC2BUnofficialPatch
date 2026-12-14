@@ -34,6 +34,7 @@ namespace EC2BUnofficialPatch.Core
         internal static ConfigEntry<bool> StaticPortraitLogging { get; private set; }
         internal static ConfigEntry<bool> CGOptimization { get; private set; }
         internal static ConfigEntry<bool> JsonHotReload { get; private set; }
+        internal static ConfigEntry<bool> EventIdCompatibility { get; private set; }
         internal static ConfigEntry<bool> MapFloorHierarchyExtension { get; private set; }
         internal static ConfigEntry<bool> SteamNicknameDialogueReplacement { get; private set; }
         internal static ConfigEntry<bool> ExamManualScore { get; private set; }
@@ -174,6 +175,7 @@ namespace EC2BUnofficialPatch.Core
                 bool mapLocations = ReadRawValue(config, "机制", "地图扩展与优化",
                     ReadRawValue(config, "机制", "大地图扩展", true));
                 bool jsonHotReload = ReadRawValue(config, "优化", ".json文件热重载", true);
+                bool eventIdCompatibility = ReadRawValue(config, "机制", "多mod事件ID兼容", false);
                 bool mapFloorHierarchyExtension = ReadRawValue(config, "机制", "地图子地点扩展",
                     ReadRawValue(config, "优化", "地图子地点扩展", false));
                 bool steamNicknameDialogueReplacement = ReadRawValue(
@@ -316,6 +318,9 @@ namespace EC2BUnofficialPatch.Core
                     "羽毛球模型贴图新增",
                     customBadminton,
                     "支持从Mod加载羽毛球模型贴图；对手每局在原版球服与有效Mod球服中等概率选择。");
+
+                EventIdCompatibility = Bind(config, "机制", "多mod事件ID兼容", eventIdCompatibility,
+                    "为多个模组的新增事件、对白和选项分配固定ID，原版覆盖保持原规则。需要重启，请随存档保留 StudentAge.EventCompat/id-map.json。", false);
 
                 MapExtend = Bind(config, "机制", "地图扩展与优化", mapLocations,
                     "支持 MapExtend 内容中的大地图、地点、场景点击对象与多mod子地点合并；原版地点优先级2，新增默认3。");

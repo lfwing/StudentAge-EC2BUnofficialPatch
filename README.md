@@ -43,6 +43,8 @@ EC2BUnofficialPatch，一款适用于游戏《学生时代》，基于 BepInEx �
 
 - 游戏内 F9 热重载 Mod、UP 与兼容插件的 JSON 注册表
 
+- 可选的[多 Mod 事件 ID 兼容](EC2BUnofficialPatch/Docs/EventIdCompatibility.md)：新增事件、对白和选项撞号隔离，保留原版事件覆盖规则（默认关闭，重启生效）
+
 - 多个 Mod 可同时向同一父地图注册楼层
 
 - 对话中的严格连续 `{1}{2}{3}` 可显示当前 Steam 昵称
@@ -201,6 +203,7 @@ CG播放与图鉴优化 = true
 情侣画修复 = true
 社交小游戏修复 = true
 羽毛球模型贴图新增 = true
+多mod事件ID兼容 = false
 地图扩展与优化 = true
 地图子地点扩展 = false
 地图社交界面外置Live2D = true
@@ -248,6 +251,8 @@ AutoOpenGameConsole = false
 运行日志开关只控制对应信息日志；启动自检、注册摘要和错误仍保留。修改模块开关后重启游戏，F9只处理已支持的内容文件，不重新安装/卸载模块。
 
 ## 4.4 F9与特质显示
+
+[多 Mod 事件 ID 兼容](EC2BUnofficialPatch/Docs/EventIdCompatibility.md)默认关闭，开启后在加载 Mod 时自动处理，无需按键。请随存档保留 `StudentAge.EventCompat/id-map.json`。F9 仍是 UP 的 JSON 热重载键，涉及改号的普通 CFG 修改需重启。
 
 F9调用已登记的热重载提供者。羽毛球、地图登记和场景对象分别比较自己的输入，无变化时跳过；只改TraitsCfg不会让它们重复报告全量更新。地图登记需关闭并重开地图查看，当前场景对象可刷新；原版CFG新增等情况仍可能要求重启。
 

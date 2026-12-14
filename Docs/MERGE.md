@@ -13,3 +13,11 @@
 本版进一步提供属性/特质效果、新前提、社交/空间可见性、控制台历史及地图等扩展，详见[本版更新](../EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.2.md)。
 
 构建生成本地候选DLL与匹配update.json，Git提交/推送和Release附件上传是独立步骤；详见[自动更新与发布](AUTO_UPDATE.md)和[验证范围](VALIDATION.md)。
+
+## 事件 ID 兼容整合（基于 1.0.23.2 的待合并变更）
+
+独立事件兼容逻辑迁入 `Services/EventCompatibility/`，复用 `ModCfgOverrideModule` 的同 Mod 增强 CFG 选择和 UP 持久生命周期，不增加 BepInEx 入口或发布 DLL。新增 `[机制] 多mod事件ID兼容` 开关（默认关闭，重启生效）与公开 `EventIdCompatibilityApi`。
+
+固定映射沿用 `BepInEx/config/StudentAge.EventCompat/id-map.json`。软依赖用于识别旧独立插件并避免重复映射。只在启动加载 Mod 时分配 ID 并提交映射。沿用 UP 的 F9，普通 CFG 提供者只允许不破坏本局映射的修改，其他提供者独立运行。
+
+保留上游版本 1.0.23.2、程序集身份 1.0.9.0 和发布清单。本变更不创建 Release。范围、存档要求和不支持的协议见[事件 ID 兼容](../EC2BUnofficialPatch/Docs/EventIdCompatibility.md)。
