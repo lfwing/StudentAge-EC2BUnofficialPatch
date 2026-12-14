@@ -78,6 +78,18 @@ namespace LFBetterAudio.Effects
                 return true;
             }
 
+            // Every protocol field is an integer (IDs, modes, counts and lyric lines).
+            // Validate before casting: 0.5 must not become the stop command 0.
+            for (int i = 1; i < effect.Count; i++)
+            {
+                float value = effect[i];
+                if (float.IsNaN(value) || float.IsInfinity(value) || (double)value < int.MinValue ||
+                    (double)value > int.MaxValue || value != Math.Truncate(value))
+                {
+                    error = $"1163 第{i + 1}项必须是int范围内的有限整数。";
+                    return true;
+                }
+            }
             int subcommand = (int)effect[1];
             switch (subcommand)
             {

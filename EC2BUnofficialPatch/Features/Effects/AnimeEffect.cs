@@ -19,7 +19,7 @@ namespace EC2BUnofficialPatch.Features.Effects
             int _fromRoleId,
             ref Effector __result)
         {
-            if (_effect == null || _effect.Count == 0 || !Mathf.Approximately(_effect[0], 36f))
+            if (_effect == null || _effect.Count == 0 || _effect[0] != 36f)
             {
                 return true;
             }
