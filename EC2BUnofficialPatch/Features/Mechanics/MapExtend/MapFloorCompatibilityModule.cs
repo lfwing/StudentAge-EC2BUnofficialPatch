@@ -35,7 +35,7 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
                 PatchLog.Registration("地图子地点已由另一发行版加载，复用现有提供者。");
                 return;
             }
-            MethodInfo merge = AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync")
+            MethodInfo merge = AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync", Type.EmptyTypes)
                 ?? throw new MissingMethodException(typeof(ModCtrl).FullName, "MergeCfgsAsync");
             harmony.Patch(
                 merge,
@@ -44,7 +44,7 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
                     nameof(MergePostfix)));
             MapExtendCompatibility.EnsureCfgCapture(harmony);
 
-            MethodInfo refreshFloor = AccessTools.Method(typeof(MapSceneView), "RefreshFloor")
+            MethodInfo refreshFloor = AccessTools.Method(typeof(MapSceneView), "RefreshFloor", Type.EmptyTypes)
                 ?? throw new MissingMethodException(typeof(MapSceneView).FullName, "RefreshFloor");
             MapFloorViewPatches.Initialize(typeof(MapSceneView));
             harmony.Patch(
@@ -74,7 +74,7 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
             catch (Exception exception)
             {
                 PatchLog.Error(
-                    "机制模块-地图扩展与优化注册失败，已保留重建前地图数据：" +
+                    "机制模块-地图子地点重建失败，已保留重建前地图数据：" +
                     ModuleHost.GetReason(exception));
             }
         }

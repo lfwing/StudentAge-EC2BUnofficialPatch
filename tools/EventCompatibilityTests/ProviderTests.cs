@@ -97,6 +97,13 @@ partial class LogicTests
             Write(20, "Action", "{'9':{'id':9,'ExpReward':[['50','2','70001',0,9]]}}");
             const string originalItems = "{'4':{'id':4,'name':'old'},'5':{'id':5,'TalkId':'70002'}}";
             Write(20, "Item", originalItems);
+            if (mode == "active")
+            {
+                PluginConfig.MapExtend.Value = true;
+                Write(10, "LoveDraw", "");
+                Write(10, "Map", "{'70':{'id':70,'floors':[70,501]},'501':{'id':501,'type':2}}");
+                Write(20, "Map", "{'70':{'id':70,'floors':[70,502]},'502':{'id':502,'type':2},'71':{'id':71,'cond':[[3,1,70001]]}}");
+            }
             Load(loader, 10);
             if (mode == "active") Write(20, "Item", originalItems.Replace("old", "during-load"));
             Load(loader, 20);
@@ -126,12 +133,17 @@ partial class LogicTests
                 }
                 return count;
             }
+            GameModCfgHotReload.RebuildMapFloors();
+            Check(Cfg.MapCfgMap[70].floors.SequenceEqual(new[] {70,501,502}), "first map merge with event aliases");
             int e = EventIdCompatibilityApi.Resolve(20,"EvtCfg",70001);
             int t = EventIdCompatibilityApi.Resolve(20,"TalkCfg",70002);
             Check(EventIdCompatibilityApi.Applied && e == 8007079 && Cfg.EvtCfgMap[e].talkId.Single() == t,
                 "staged loader and API agree");
             Check(Cfg.ActionCfgMap[9].expReward[0][2] == e && Cfg.ItemCfgMap[5].talkId == t, "typed mastery and mixed-case quoted talk");
             Check(Cfg.ItemCfgMap[4].name == "old", "startup consumed first snapshot");
+            Check(Cfg.MapCfgMap[71].cond[0][2] == e && Cfg.LoveDrawCfgMap.Count == 0,
+                "empty auxiliary CFG does not suppress map condition mapping");
+            Write(10, "LoveDraw", "{}");
             var order = Cfg.EvtCfgMap.Keys.ToArray();
             var events = loader.cfgMaps["Config.EvtCfg"];
             var originalEvent = Cfg.EvtCfgMap[e];
@@ -155,14 +167,25 @@ partial class LogicTests
             Check(order.SequenceEqual(Cfg.EvtCfgMap.Keys) && events == loader.cfgMaps["Config.EvtCfg"] &&
                 originalEvent == Cfg.EvtCfgMap[e], "dialogue-only edit preserves event order and objects");
             string talk = File.ReadAllText(Path.Combine(Source(20), "TalkCfg.json"));
+            Write(20, "Map", "{'70':{'id':70,'floors':[70,503]},'503':{'id':503,'type':2},'71':{'id':71,'cond':[[3,1,70001]]}}");
             Write(20, "Talk", talk.Replace("old","unsafe"));
             Write(20, "Item", originalItems.Replace("old","pending"));
             F9();
             Check(Cfg.ItemCfgMap[4].name == "during-load" && Cfg.TalkCfgMap[t].content == "old" &&
                 PatchLog.Errors.Last().Contains("重启") && !reload.Reload().Success, "mixed batch refused before writes, still pending");
+            Check(Cfg.MapCfgMap[70].floors.SequenceEqual(new[] {70,501,502}) && !Cfg.MapCfgMap.ContainsKey(503),
+                "unsafe event batch leaves floors unchanged");
             Check(PluginRuntime.ExtensionCalls == 3, "other F9 providers unaffected by refusal");
             Write(20, "Talk", talk);
             F9();
+            Check(Cfg.MapCfgMap[70].floors.SequenceEqual(new[] {70,501,503}) && !Cfg.MapCfgMap.ContainsKey(502) &&
+                Cfg.EvtCfgMap[e].talkId.Single() == t, "safe retry merges new floors without changing aliases");
+            Check(Cfg.MapCfgMap[71].cond[0][2] == e, "unmodified map condition keeps startup alias");
+            string safeMap = File.ReadAllText(Path.Combine(Source(20), "MapCfg.json"));
+            Write(20, "Map", safeMap.Replace("70001", "1"));
+            Check(!reload.Reload().Success && Cfg.MapCfgMap[71].cond[0][2] == e &&
+                Cfg.MapCfgMap[70].floors.SequenceEqual(new[] {70,501,503}), "mapped map edit requires restart");
+            Write(20, "Map", safeMap);
             Check(Cfg.ItemCfgMap[4].name == "pending", "safe edit remains reloadable after retry");
             Write(20, "Item", "{'4':{'id':4,'TalkId':'70002'},'5':{'id':5,'TalkId':'70002'}}");
             Check(!reload.Reload().Success && Cfg.ItemCfgMap[4].talkId == 0, "new reference requiring mapping refused");
@@ -174,10 +197,11 @@ partial class LogicTests
             Check(!reload.Reload().Success && !Cfg.TalkCfgMap.ContainsKey(70018), "new mod declaration requires restart");
             Write(20, "Talk", "invalid");
             Write(20, "Item", originalItems.Replace("old","valid"));
-            Check(reload.Reload().Success && Cfg.ItemCfgMap[4].name == "valid" && Cfg.TalkCfgMap.ContainsKey(t),
+            Check(!reload.Reload().Success && Cfg.ItemCfgMap[4].name == "valid" && Cfg.TalkCfgMap.ContainsKey(t),
                 "invalid input retains last good while unrelated edit applies");
             Check(File.ReadAllText(registry) == saved && !File.Exists(registry + ".bak") &&
                 Directory.EnumerateDirectories(cache).Count() == 1, "F9 never stages or persists mappings");
+            Write(20, "Talk", talk);
             string enhanced = Directory.CreateDirectory(Path.Combine(Paths.Root, "20", "LoveDraw")).FullName;
             string selected = Path.Combine(enhanced, "LoveDrawCfg.json");
             File.WriteAllText(selected, """{"7":{"id":7,"talkId":[70002]}}""");

@@ -14,26 +14,30 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
     internal static class MapExtendCompatibility
     {
         private const BindingFlags All = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        internal static Type CfgProvider => Harmony.GetPatchInfo(AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync"))?
+        private static MethodInfo StaticMethod(Type type, string name, params Type[] signature) =>
+            type.GetMethod(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                null, signature, null) ?? throw new MissingMethodException(type.FullName, name);
+
+        internal static Type CfgProvider => Harmony.GetPatchInfo(AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync", Type.EmptyTypes))?
             .Prefixes.FirstOrDefault(p => p.PatchMethod.DeclaringType?.Name == nameof(GameModCfgHotReload) &&
                 p.PatchMethod.Name == nameof(GameModCfgHotReload.CaptureBaseBeforeModMerge))?.PatchMethod.DeclaringType;
         internal static void EnsureCfgCapture(Harmony harmony)
         {
-            if (CfgProvider == null) harmony.Patch(AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync"),
+            if (CfgProvider == null) harmony.Patch(AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync", Type.EmptyTypes),
                 prefix: new HarmonyMethod(typeof(GameModCfgHotReload), nameof(GameModCfgHotReload.CaptureBaseBeforeModMerge)));
         }
         internal static bool RecordSharedSource(ulong mod, string path)
         {
             Type provider = CfgProvider;
             if (provider == null || provider.Assembly == typeof(MapExtendCompatibility).Assembly) return false;
-            provider.GetMethod(nameof(GameModCfgHotReload.RecordSource), All).Invoke(null, new object[] { mod, path });
+            StaticMethod(provider, nameof(GameModCfgHotReload.RecordSource), typeof(ulong), typeof(string)).Invoke(null, new object[] { mod, path });
             return true;
         }
         internal static JsonHotReloadResult ReloadCapturedCfg()
         {
             Type provider = CfgProvider;
             if (provider == null || provider.Assembly == typeof(MapExtendCompatibility).Assembly) return GameModCfgHotReload.Reload();
-            object result = provider.GetMethod(nameof(GameModCfgHotReload.Reload), All).Invoke(null, null);
+            object result = StaticMethod(provider, nameof(GameModCfgHotReload.Reload)).Invoke(null, null);
             Type type = result.GetType();
             string message = (string)type.GetProperty("Message").GetValue(result);
             if (!(bool)type.GetProperty("Success").GetValue(result)) return JsonHotReloadResult.Failed(message);
@@ -44,9 +48,12 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
         internal static void RebuildCapturedFloors()
         {
             Type provider = CfgProvider ?? typeof(GameModCfgHotReload);
-            provider.GetMethod(nameof(GameModCfgHotReload.RebuildMapFloors), All).Invoke(null, null);
+            if (provider == typeof(GameModCfgHotReload))
+                GameModCfgHotReload.RebuildMapFloors();
+            else
+                StaticMethod(provider, nameof(GameModCfgHotReload.RebuildMapFloors)).Invoke(null, null);
         }
-        internal static Type FloorProvider => Harmony.GetPatchInfo(AccessTools.Method(typeof(MapSceneView), "RefreshFloor"))?
+        internal static Type FloorProvider => Harmony.GetPatchInfo(AccessTools.Method(typeof(MapSceneView), "RefreshFloor", Type.EmptyTypes))?
             .Prefixes.FirstOrDefault(p => p.PatchMethod.DeclaringType?.Name == nameof(MapFloorViewPatches) &&
                 p.PatchMethod.Name == nameof(MapFloorViewPatches.RefreshFloorPrefix))?.PatchMethod.DeclaringType;
         internal static bool OtherFloorProvider => FloorProvider != null && FloorProvider.Assembly != typeof(MapExtendCompatibility).Assembly;
@@ -57,8 +64,8 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
                 .Prefixes.FirstOrDefault(p => p.PatchMethod.DeclaringType?.Name == nameof(MapLocationsPatches) &&
                     p.PatchMethod.Name == nameof(MapLocationsPatches.OpenPrefix))?.PatchMethod.DeclaringType;
             if (provider != null)
-                provider.Assembly.GetType(provider.Namespace + ".WorldMapsRuntime", true)
-                    .GetMethod(nameof(WorldMapsRuntime.EnsureFunction), All).Invoke(null, null);
+                StaticMethod(provider.Assembly.GetType(provider.Namespace + ".WorldMapsRuntime", true),
+                    nameof(WorldMapsRuntime.EnsureFunction)).Invoke(null, null);
             else if (WorldMapsRuntime.IsInstalled) WorldMapsRuntime.EnsureFunction();
         }
 
@@ -67,8 +74,8 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
             root = mapId;
             Type provider = FloorProvider;
             if (provider == null || provider.Assembly == typeof(MapExtendCompatibility).Assembly) return false;
-            root = (int)provider.Assembly.GetType(provider.Namespace + ".MapFloorCompatibilityService", true)
-                .GetMethod(nameof(MapFloorCompatibilityService.RootMapId), All).Invoke(null, new object[] { mapId });
+            root = (int)StaticMethod(provider.Assembly.GetType(provider.Namespace + ".MapFloorCompatibilityService", true),
+                nameof(MapFloorCompatibilityService.RootMapId), typeof(int)).Invoke(null, new object[] { mapId });
             return true;
         }
 
@@ -95,8 +102,9 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
             Type config = assembly.GetTypes().Single(t => t.Name == "PluginConfig");
             object setting = config.GetProperty("MapFloorHierarchyExtension", All)?.GetValue(null);
             if (setting != null) nested = (bool)setting.GetType().GetProperty("Value").GetValue(setting);
-            object result = assembly.GetType(provider.Namespace + ".MapFloorCompatibilityService", true)
-                .GetMethod(nameof(MapFloorCompatibilityService.Rebuild), All).Invoke(null,
+            object result = StaticMethod(assembly.GetType(provider.Namespace + ".MapFloorCompatibilityService", true),
+                nameof(MapFloorCompatibilityService.Rebuild), typeof(IReadOnlyDictionary<int, List<int>>),
+                typeof(IReadOnlyList<>).MakeGenericType(documentType), typeof(bool), typeof(bool)).Invoke(null,
                     new object[] { baseline, converted, merge || MapExtendModule.HasProvider(), nested });
             Type resultType = result.GetType();
             return new MapFloorRebuildResult((int)resultType.GetProperty("ChangedParents", All).GetValue(result),

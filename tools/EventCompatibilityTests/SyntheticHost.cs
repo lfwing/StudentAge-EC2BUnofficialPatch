@@ -22,7 +22,7 @@ namespace Config
     class OptionCfg { public int id; }
     class LoveDrawCfg { public int id; public List<int> talkId; }
     class ActionCfg { public int id; public List<List<float>> expReward; }
-    class MapCfg { public List<int> floors; }
+    class MapCfg { public int id, type; public List<List<double>> cond; public List<int> floors; }
     class ItemCfg { public int id; public string name; public int talkId; }
     static class Cfg
     {
@@ -118,18 +118,16 @@ namespace EC2BUnofficialPatch.Core
 }
 namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
 {
-    class MapFloorCfgEntry { public MapFloorCfgEntry(int id, IReadOnlyList<int> floors) {} }
-    class MapFloorCfgDocument { public MapFloorCfgDocument(ulong mod, List<MapFloorCfgEntry> rows) {} }
-    class MapFloorRebuildResult { public static readonly MapFloorRebuildResult Empty = new(); }
     static class MapExtendCompatibility
     {
         public static Type CfgProvider => typeof(GameModCfgHotReload);
+        public static bool TryRootMap(int map, out int root) { root = map; return false; }
         public static Type FloorProvider => null;
         public static void EnsureCfgCapture(HarmonyLib.Harmony harmony) {}
         public static bool RecordSharedSource(ulong mod, string path) => false;
         public static void EnsureActiveFunction() {}
         public static JsonHotReloadResult ReloadCapturedCfg() => GameModCfgHotReload.Reload();
         public static MapFloorRebuildResult RebuildFloors(Dictionary<int,List<int>> baseline,
-            List<MapFloorCfgDocument> docs, bool enabled, bool hierarchy) => MapFloorRebuildResult.Empty;
+            List<MapFloorCfgDocument> docs, bool enabled, bool hierarchy) => MapFloorCompatibilityService.Rebuild(baseline, docs, enabled, hierarchy);
     }
 }

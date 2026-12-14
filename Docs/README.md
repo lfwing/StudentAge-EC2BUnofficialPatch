@@ -1,11 +1,11 @@
-# UP 1.0.23.2 文档导航
+# UP 1.0.23.3 文档导航
 
 面向游戏1.94。以下入口说明当前实现；历史更新记录保留对应时期的版本号和方案，不应直接作为现行配置规范。
 
 ## 玩家
 
 - [安装、功能总览、完整cfg与常见问题](../README.md)
-- [1.0.23.2更新内容与迁移要点](../EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.2.md)
+- [1.0.23.3更新内容与迁移要点](../EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.3.md)
 - [单DLL、音频合并和旧版迁移](MERGE.md)
 - [自动更新与维护者发布步骤](AUTO_UPDATE.md)
 

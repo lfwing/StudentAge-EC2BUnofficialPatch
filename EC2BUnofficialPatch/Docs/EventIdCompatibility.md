@@ -51,6 +51,8 @@
 
 处理顺序为：原 Mod CFG → UP 同 Mod 增强 CFG 选择/注入 → ID 兼容视图 → 原版 LoadModCfgs/MergeCfgsAsync。所有转换仅写入 BepInEx 缓存，Workshop 原文件不变。
 
+启动时，三张身份表以外的零字节文件没有可改写的记录，跳过该文件。按 F9 时仍检查原文件。EvtCfg、TalkCfg、OptionCfg 始终执行严格检查。
+
 防冲突在加载 Mod 时自动运行，不需要按键。启动视图存放在 `BepInEx/cache/EC2BUnofficialPatch/EventCompatibility` 下。准备失败和正常退出会清理当次目录，下次启动会清理未在使用的旧代目录。持久映射单独保存在配置目录。
 
 F9 是 UP 原有的 JSON 热重载键。兼容关闭且没有旧独立插件时沿用上游行为。开启后，普通 CFG 提供者从本次实际加载的原文建立比较基线，加载期间的后续修改留给下一次 F9。

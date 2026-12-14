@@ -6,6 +6,7 @@
     <Compile Include="../../EC2BUnofficialPatch/Services/EventCompatibility/*.cs" />
     <Compile Include="../../EC2BUnofficialPatch/Services/EventIdCompatibilityApi.cs" />
     <Compile Include="../../EC2BUnofficialPatch/Services/GameModCfgHotReload.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Features/Mechanics/MapExtend/MapFloorCompatibilityService.cs" />
     <Compile Include="../../EC2BUnofficialPatch/Core/JsonHotReloadApi.cs" />
     <Compile Include="../../EC2BUnofficialPatch/Features/Mechanics/ModCfgOverrideModule.cs" />
     <Compile Include="../../EC2BUnofficialPatch/Features/Optimization/JsonHotReloadModule.cs" />

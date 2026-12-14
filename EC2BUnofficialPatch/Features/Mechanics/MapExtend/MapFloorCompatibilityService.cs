@@ -26,8 +26,7 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
             bool allowNested)
         {
             Dictionary<int, MapCfg> live = Cfg.MapCfgMap;
-            if (live == null || live.Count == 0)
-                return MapFloorRebuildResult.Empty;
+            if (live == null) throw new InvalidOperationException("MapCfgMap 尚未初始化");
 
             var rollback = live.ToDictionary(
                 pair => pair.Key,
@@ -36,7 +35,7 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
             try
             {
                 int declaredAdded = 0;
-                if (mergeMultipleSources)
+                // 每次先还原原始胜出项，避免把上次自动补挂的关系当作显式登记。
                 {
                     var selectedFloors = new Dictionary<int, List<int>>();
                     if (baselineFloors != null)
@@ -63,7 +62,10 @@ namespace EC2BUnofficialPatch.Features.Mechanics.MapExtend
                             ? CloneFloors(selected)
                             : CloneFloors(pair.Value.floors);
                     }
+                }
 
+                if (mergeMultipleSources)
+                {
                     foreach (MapFloorCfgDocument document in documents ?? Array.Empty<MapFloorCfgDocument>())
                     {
                         foreach (MapFloorCfgEntry entry in document.Entries)

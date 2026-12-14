@@ -1,6 +1,6 @@
 # StudentAge UP
 
-《学生时代》非官方修复与扩展补丁。原作者 lfw / lfwing，雾雁参与开发；本仓库统一维护 UP，已内置《更好的音频效果》，无需再安装独立音频插件。
+《学生时代》非官方修复与扩展补丁。由 lfw ，雾雁，Yeahary 参与开发；本仓库统一维护 UP，已内置《更好的音频效果》，无需再安装独立音频插件。
 
 本页保留完整的安装方法、功能说明、Mod 作者示例、常见问题及原作者声明。1.0.21 起只提供一个 UP 插件，BetterAudio 已并入 UP，不再独立安装或发布。
 
@@ -11,7 +11,7 @@
 - [Mod 作者快速接入](#五mod-作者快速接入) · [音频演出配置与指令](EC2BUnofficialPatch/Features/Audio/ModAuthorTemplate/README.txt)
 - [音频播放监控](#六音频播放监控) · [CG 与立绘优化](#七cg-与立绘优化)
 - [构建方法](#八构建方法) · [常见问题](#九常见问题)
-- [1.0.23.2 更新内容](EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.2.md) · [文档导航](Docs/README.md) · [合并适配说明](Docs/MERGE.md)
+- [1.0.23.3 更新内容](EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.3.md) · [文档导航](Docs/README.md) · [合并适配说明](Docs/MERGE.md)
 
 # 一、简介
 
@@ -43,7 +43,7 @@ EC2BUnofficialPatch，一款适用于游戏《学生时代》，基于 BepInEx �
 
 - 游戏内 F9 热重载 Mod、UP 与兼容插件的 JSON 注册表
 
-- 可选的[多 Mod 事件 ID 兼容](EC2BUnofficialPatch/Docs/EventIdCompatibility.md)：新增事件、对白和选项撞号隔离，保留原版事件覆盖规则（默认关闭，重启生效）
+- 多 Mod 事件 ID 兼容
 
 - 多个 Mod 可同时向同一父地图注册楼层
 
@@ -60,10 +60,10 @@ EC2BUnofficialPatch，一款适用于游戏《学生时代》，基于 BepInEx �
 - 控制台上下方向键调取历史命令，以及可选的启动自动打开控制台
 
 
-当前源码版本：**1.0.23.2**（玩家实际可用版本以创意工坊已发布内容为准）
+当前源码版本：**1.0.23.3**（玩家实际可用版本以创意工坊已发布内容为准）
 当前代码包对应游戏版本：**1.94**
 
-1.0.23.2 源码面向游戏 1.94，并沿用单 DLL 架构；包含近期效果、角色可见性及控制台历史等扩展。仓库中的版本号和更新清单不等于创意工坊已发布版本。
+1.0.23.3 源码面向游戏 1.94，并沿用单 DLL 架构；修复地图子地点首次合并和 F9 重建失败回退。
 
 _本项目主要用于补充原版及 Mod 开发中实际遇到的兼容性与扩展需求。_
 
@@ -75,7 +75,7 @@ _本项目主要用于补充原版及 Mod 开发中实际遇到的兼容性与�
 - 普通玩家无需另装 BepInEx，也无需手动复制插件 DLL；订阅后还须在游戏内启用 Mod 并重启游戏。
 - 排查加载问题时，可查看游戏目录中的 `BepInEx/LogOutput.log`。
 
-常规安装请使用游戏创意工坊中的 UP 条目；具体订阅和启用步骤以[游戏 1.94 的官方公告](https://steamcommunity.com/app/1991040/allnews/)为准。GitHub 的 **Code → Download ZIP** 和 **Source code** 仅包含源码，不能作为游戏插件安装；本仓库 1.0.23.2 源码也不代表工坊已更新到该版本。
+常规安装请使用游戏创意工坊中的 UP 条目；具体订阅和启用步骤以[游戏 1.94 的官方公告](https://steamcommunity.com/app/1991040/allnews/)为准。GitHub 的 **Code → Download ZIP** 和 **Source code** 仅包含源码，不能作为游戏插件安装；本仓库 1.0.23.3 源码也不代表工坊已更新到该版本。
 
 ## 2.2 安装插件
 
@@ -86,7 +86,7 @@ _本项目主要用于补充原版及 Mod 开发中实际遇到的兼容性与�
 
 **现在只需订阅并启用 UP；不要再安装独立的 `LFBetterAudio.dll`。** 音频、音效、歌词和 1163 指令均由 UP 初始化和维护。旧 Mod 的 `BetterAudio/` 目录、`BetterAudio.json` 与 Timeline 文件名继续兼容，无需改名。
 
-从已发布的1.0.23升级到1.0.23.2时，按版本递增比较；曾手动安装1.0.24/1.0.25接手测试版的用户仍需手动更换一次，因为自动更新不执行版本回退。手动副本与工坊版本应只保留一个加载来源。旧第三方 DLL 若硬依赖 BA 的独立插件 GUID 或程序集，需要作者改为依赖 UP 后重新构建；不再提供分离版。
+从1.0.23.2升级到1.0.23.3时，按版本递增比较；曾手动安装1.0.24/1.0.25接手测试版的用户仍需手动更换一次，因为自动更新不执行版本回退。手动副本与工坊版本应只保留一个加载来源。旧第三方 DLL 若硬依赖 BA 的独立插件 GUID 或程序集，需要作者改为依赖 UP 后重新构建；不再提供分离版。
 
 首次运行后，UP 会生成配置文件：
 
@@ -108,9 +108,9 @@ BepInEx/plugins/EC2BUnofficialPatch/
 
 工坊订阅版的发布与下载由 Steam 管理；UP 自 1.0.17 起另有内置自动更新机制。启用该机制且存在已公开的匹配更新包时，插件会检查、下载，并在退出游戏后替换实际加载的 DLL；**仍需再次启动游戏才能加载更新后的版本**。
 
-当前版本沿用原 UP 更新入口：读取 `update.json` 并更新完整的 UP DLL。原有 `schema: 1`、`layout: merged` 标记继续保留，拒绝分离版或未标记的旧清单；无需为内置音频单独更新。
+当前版本沿用原 UP 更新入口：读取 `update.json` 并更新完整的 UP DLL。
 
-仓库源码版本不代表工坊或自动更新包已发布。本地构建会在根目录、`release-manifests/` 和 `dist/release/` 生成匹配同一DLL的 `update.json`。提交源码与候选清单后，还需由维护者手动上传对应版本的DLL和Release附件；附件可用后才具备完整的自动下载条件，工坊条目另行更新。仅推送 GitHub 代码不会更新玩家已订阅的工坊插件。客户端保留的 Raw 回退仅用于兼容，不作为发布入口；更新助手也不会替用户删除旧 BA 等其他插件。详见 [自动更新说明](Docs/AUTO_UPDATE.md)。
+现行版本请以工坊已发布内容为准，本库内容可能具有超前内容。
 
 # 三、功能总览
 
@@ -138,7 +138,7 @@ BepInEx/plugins/EC2BUnofficialPatch/
 | Debug | AutoOpenGameConsole | 启动后自动打开原版控制台，默认关闭。 |
 | 更新 | 自动检查与退出安装 | 使用单DLL更新清单，校验大小和SHA-256，退出后替换。 |
 
-详细变更及验证边界见 [1.0.23.2更新记录](EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.2.md)。
+详细变更及验证边界见 [1.0.23.3更新记录](EC2BUnofficialPatch/Docs/CHANGELOG_1.0.23.3.md)。
 
 # 四、玩家常用功能
 
@@ -187,7 +187,7 @@ BepInEx/plugins/EC2BUnofficialPatch/
 
 ## 4.3 功能开关
 
-配置文件：`BepInEx/config/sa.EC2B.UnofficialPatch.cfg`。以下为1.0.23.2默认项；升级时优先保留已设置的当前项，并迁移旧分类和旧名称。
+配置文件：`BepInEx/config/sa.EC2B.UnofficialPatch.cfg`。以下为1.0.23.3默认项；升级时优先保留已设置的当前项，并迁移旧分类和旧名称。
 
 ```ini
 [优化]
@@ -754,7 +754,7 @@ Unity底层音频渠道
 python3 build.py --game "游戏目录" --bepinex "BepInEx/core目录"
 ```
 
-输出 `dist/merged/EC2BUnofficialPatch.dll`，发布候选位于 `dist/release/`；prepare_release.py按实际DLL同步根目录、release-manifests与dist/release中的update.json。插件/产品/文件版本为1.0.23.2，程序集绑定身份保留1.0.9.0。脚本不执行Git提交、推送或Release上传。
+输出 `dist/merged/EC2BUnofficialPatch.dll`，发布候选位于 `dist/release/`；prepare_release.py按实际DLL同步根目录、release-manifests与dist/release中的update.json。插件/产品/文件版本为1.0.23.3，程序集绑定身份保留1.0.9.0。脚本不执行Git提交、推送或Release上传。
 
 也可用标准工程：
 

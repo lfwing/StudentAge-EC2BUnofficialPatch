@@ -22,7 +22,7 @@ namespace EC2BUnofficialPatch.Features.Optimization
 
         public void Load(Harmony harmony, PluginServices services)
         {
-            MethodInfo merge = AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync")
+            MethodInfo merge = AccessTools.Method(typeof(ModCtrl), "MergeCfgsAsync", Type.EmptyTypes)
                 ?? throw new MissingMethodException(typeof(ModCtrl).FullName, "MergeCfgsAsync");
             MapExtendCompatibility.EnsureCfgCapture(harmony);
 

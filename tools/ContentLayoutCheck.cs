@@ -232,6 +232,8 @@ internal static class ContentLayoutCheck
                 Console.WriteLine("PASS: installed external Mod's unchanged JSON and DLL register IDs 9101-9113; no game entry or Open() invoked.");
             }
             MapExtendChecks(fixture, bepinex, refs);
+            FloorChecks(fixture, refs, property => T("Core.PluginConfig").GetProperty(property, All)
+                .SetValue(null, bind.Invoke(configFile, new object[] { "floor", property, true, "fixture" })));
             Console.WriteLine("PASS: " + checks + " layout/registration/relative-path/MapExtend checks. Fixtures: " + fixture);
             return 0;
         }
@@ -522,5 +524,98 @@ internal static class ContentLayoutCheck
         Type module = T("Features.Mechanics.MapExtend.MapExtendModule");
         Check(!(bool)Call(module, "HasProvider"), "fresh map module may load");
         foreach (object h in new[] { foreignOwner, own }) harmony.GetMethod("UnpatchSelf").Invoke(h, null);
+    }
+
+    private static void FloorChecks(string fixture, string[] refs, Action<string> enable)
+    {
+        Assembly game = Assembly.LoadFrom(Path.Combine(refs[1], "Assembly-CSharp.dll"));
+        Type cfg = game.GetType("Config.Cfg"), map = game.GetType("Config.MapCfg");
+        Type hot = T("Services.GameModCfgHotReload");
+        Type bridge = T("Features.Mechanics.MapExtend.MapExtendCompatibility");
+        Type service = T("Features.Mechanics.MapExtend.MapFloorCompatibilityService");
+        var lookup = (MethodInfo)Call(bridge, "StaticMethod", hot, "RebuildMapFloors", Type.EmptyTypes);
+        Check(lookup.GetParameters().Length == 0, "cross-assembly selects parameterless overload");
+        var table = cfg.GetProperty("MapCfgMap", All);
+        var rows = (IDictionary)Activator.CreateInstance(table.PropertyType);
+        table.SetValue(null, rows);
+        void Add(int id, int type)
+        {
+            object item = Activator.CreateInstance(map);
+            map.GetField("id").SetValue(item, id);
+            map.GetField("type").SetValue(item, type);
+            rows.Add(id, item);
+        }
+        List<int> Floors(int id) => (List<int>)Get(rows[id], "floors");
+        Add(100, 0); Add(200, 0); Add(100001, 2);
+        var baseline = new Dictionary<int,List<int>> { [100] = null, [200] = null };
+        void Nested() => Call(service, "Rebuild", baseline, null, false, true);
+        Nested();
+        Check(Floors(100).SequenceEqual(new[] {100,100001}), "auto parent");
+        baseline[200] = new List<int> {200,100001};
+        Nested();
+        Check(Floors(100) == null && (int)Call(service, "RootMapId", 100001) == 200, "explicit replaces inferred");
+        rows.Remove(100001); baseline[200] = null; Nested();
+        Check(Floors(100) == null && Floors(200) == null, "no stale self button");
+
+        enable("MapExtend");
+        string first = Path.Combine(fixture,"floorsA"), second = Path.Combine(fixture,"floorsB");
+        string file = Path.Combine(second,"MapCfg.json");
+        Write(Path.Combine(first,"MapCfg.json"), @"{""_comment"":0,""100"":{""id"":100,""floors"":[100,501]},""0100"":{""id"":100}}");
+        string valid = @"{""100"":{""id"":100,""Floors"":[100,502,502]}}";
+        Write(file, valid);
+        Call(hot, "RecordSource", 111UL, first);
+        Call(hot, "RecordSource", 222UL, second);
+        object owner = Activator.CreateInstance(game.GetType("ModCtrl"), true);
+        var raw = (Dictionary<string,Dictionary<int,object>>)Get(owner,"cfgMaps");
+        raw["Config.MapCfg"] = new Dictionary<int,object> { [100] = new object() };
+        string actionFile = Path.Combine(first,"ActionTypeCfg.json");
+        Write(actionFile, @"{""77"":{""id"":""bad""}}");
+        var actionTable = cfg.GetProperty("ActionTypeCfgMap", All);
+        var actions = (IDictionary)Activator.CreateInstance(actionTable.PropertyType);
+        actionTable.SetValue(null, actions);
+        raw["Config.ActionTypeCfg"] = new Dictionary<int,object> { [77] = new object() };
+        Call(hot, "CaptureBaseBeforeModMerge", owner);
+        Add(501, 2); Add(502, 2);
+        Call(bridge, "RebuildCapturedFloors");
+        Check(Floors(100).SequenceEqual(new[] {100,501,502}), "initial multi-source merge before first F9");
+        var native = Activator.CreateInstance(game.GetType("Config.ActionTypeCfg"));
+        actions.Add(77, native);
+        Write(file, valid.Replace("502,502","501"));
+        var partial = Call(bridge,"ReloadCapturedCfg");
+        Check(!(bool)Get(partial,"Success") && ReferenceEquals(actions[77],native) &&
+            raw["Config.ActionTypeCfg"].ContainsKey(77) && Floors(100).SequenceEqual(new[] {100,501}),
+            "unreadable baseline retains native row while valid changes apply");
+        Write(actionFile, @"{""77"":{""id"":77}}");
+        Write(file, valid);
+        var repaired = Call(bridge,"ReloadCapturedCfg");
+        Check((bool)Get(repaired,"Success") && !ReferenceEquals(actions[77],native),
+            "repaired baseline accepted: " + Get(repaired,"Message"));
+        table.SetValue(null, null);
+        try { Call(bridge, "RebuildCapturedFloors"); throw new Exception("missing map table accepted"); }
+        catch (TargetInvocationException ex) { Check(ex.GetBaseException() is InvalidOperationException, "startup error propagated"); }
+        table.SetValue(null, rows);
+        object Reload() => Call(bridge,"ReloadCapturedCfg");
+        var result = Reload();
+        Check((bool)Get(result,"Success") && !(bool)Get(result,"Skipped"), "retry with no edits: " + Get(result,"Message"));
+        foreach (int i in new[] {1,2})
+        {
+            Call(bridge,"RebuildCapturedFloors");
+            Check(Floors(100).SequenceEqual(new[] {100,501,502}), "startup merge idempotent " + i);
+        }
+        Write(file, "{");
+        Check(!(bool)Get(Reload(),"Success") && Floors(100).Count == 3, "invalid file retained");
+        Write(file, valid.Replace("502,502","501"));
+        result = Reload();
+        Check((bool)Get(result,"Success") && Floors(100).SequenceEqual(new[] {100,501}), "F9 removes second source: " + Get(result,"Message"));
+        Check((bool)Get(Reload(),"Skipped"), "unchanged F9 skips");
+        object oldAction = actions[77], oldRaw = raw["Config.ActionTypeCfg"][77];
+        Write(actionFile, @"{""78"":{""id"":78}}");
+        table.SetValue(null, null);
+        Check(!(bool)Get(Reload(),"Success") && ReferenceEquals(actions[77], oldAction) &&
+            ReferenceEquals(raw["Config.ActionTypeCfg"][77], oldRaw) && !actions.Contains(78),
+            "failed rebuild rolls back raw and typed CFG");
+        table.SetValue(null, rows);
+        Check((bool)Get(Reload(),"Success") && actions.Contains(78) && !actions.Contains(77),
+            "same edit succeeds after failure without touching the file");
     }
 }

@@ -96,6 +96,9 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
                     Type type = typeof(Cfg).Assembly.GetType("Config." + table);
                     if (type == null) continue;
                     string content = File.ReadAllText(file);
+                    // 空的辅助表没有可改写的行。仍由 F9 扫描原文件并提示解析错误。
+                    // 三张身份表始终严格校验，避免遗漏存档依赖的声明。
+                    if (content.Length == 0 && !CollisionPlan.Tables.Contains(table)) continue;
                     mod.Tables.Add(table, ParseSource(content));
                     if (provider != null && GameModCfgHotReload.ResolveCfgMapProperty(table) != null)
                         files.Add(new GameModCfgHotReload.CfgFileDescriptor(id, table, type, file, content));

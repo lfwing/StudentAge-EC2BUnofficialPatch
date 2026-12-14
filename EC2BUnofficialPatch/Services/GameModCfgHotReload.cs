@@ -34,7 +34,10 @@ namespace EC2BUnofficialPatch.Services
         private static Dictionary<string, string> _fileFingerprints;
         private static List<string> _orderedFileKeys;
         private static ModCtrl _owner;
-        private static readonly HashSet<string> IncompleteTables = new HashSet<string>(StringComparer.Ordinal);
+        private static bool _retryFloors;
+        // 原版可能已经接纳了出错文件中的部分条目，不能用残缺的来源集替换该表。
+        private static readonly Dictionary<string, string> MissingBaseline =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         internal static void RecordSource(ulong modId, string originalCfgPath)
         {
@@ -76,12 +79,15 @@ namespace EC2BUnofficialPatch.Services
                     _orderedFileKeys = files.Select(file => file.Key).ToList();
                     foreach (CfgFileDescriptor file in files)
                     {
-                        _fileFingerprints[file.Key] = file.Fingerprint;
-                        try { _acceptedFiles[file.Key] = ParseFile(file); }
-                        catch
+                        try
                         {
-                            // Never rebuild a mapped table from an incomplete set of originals.
-                            IncompleteTables.Add(file.ConfigName);
+                            _acceptedFiles[file.Key] = ParseFile(file);
+                            _fileFingerprints[file.Key] = file.Fingerprint;
+                        }
+                        catch (Exception)
+                        {
+                            // 启动时保留原版表，用户按 F9 重新解析时再报告文件错误。
+                            MissingBaseline[file.Key] = file.ConfigName;
                         }
                     }
                     PatchLog.Info(
@@ -102,7 +108,9 @@ namespace EC2BUnofficialPatch.Services
             {
                 if (_baseMaps == null || _owner == null)
                     return JsonHotReloadResult.Skip("游戏尚未完成 Mod CFG 初始化");
-                if (Sources.Count == 0)
+                if (_orderedFileKeys == null)
+                    return JsonHotReloadResult.Failed("普通 CFG 来源扫描未完成，保留原版数据，请检查启动日志");
+                if (Sources.Count == 0 && !_retryFloors)
                     return JsonHotReloadResult.Skip("当前没有已启用 Mod 的 CFG 来源");
                 try
                 {
@@ -110,14 +118,14 @@ namespace EC2BUnofficialPatch.Services
                     Dictionary<string, CfgFileDescriptor> current = orderedFiles.ToDictionary(
                         file => file.Key, StringComparer.OrdinalIgnoreCase);
                     string[] changedKeys = FindChangedKeys(current);
-                    if (changedKeys.Length == 0)
+                    if (changedKeys.Length == 0 && !_retryFloors && MissingBaseline.Count == 0)
                         return JsonHotReloadResult.Skip("普通 Mod CFG 未变化");
 
                     var candidate = new Dictionary<string, AcceptedCfgFile>(
                         _acceptedFiles ?? new Dictionary<string, AcceptedCfgFile>(),
                         StringComparer.OrdinalIgnoreCase);
                     var changes = new List<CfgFileChange>();
-                    int parseErrors = 0;
+                    var rejected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (string key in changedKeys)
                     {
                         candidate.TryGetValue(key, out AcceptedCfgFile previous);
@@ -138,7 +146,7 @@ namespace EC2BUnofficialPatch.Services
                         }
                         catch (Exception exception)
                         {
-                            parseErrors++;
+                            rejected.Add(key);
                             PatchLog.Error(
                                 "优化模块-普通 Mod CFG 热重载文件失败，已保留该文件上一次有效注册：" +
                                 $"mod={descriptor.ModId}, type={descriptor.ConfigName}, " +
@@ -146,39 +154,58 @@ namespace EC2BUnofficialPatch.Services
                         }
                     }
 
-                    Dictionary<string, string> nextFingerprints = current.ToDictionary(
-                        pair => pair.Key, pair => pair.Value.Fingerprint, StringComparer.OrdinalIgnoreCase);
-                    if (changes.Count == 0)
+                    var blocked = new HashSet<string>(MissingBaseline
+                        .Where(pair => current.ContainsKey(pair.Key) && !candidate.ContainsKey(pair.Key))
+                        .Select(pair => pair.Value), StringComparer.Ordinal);
+                    var affected = new HashSet<string>(changes.Select(change => change.ConfigName), StringComparer.Ordinal);
+                    affected.UnionWith(MissingBaseline.Values);
+                    affected.ExceptWith(blocked);
+                    changes.RemoveAll(change => blocked.Contains(change.ConfigName));
+
+                    // 暂缓整张缺少基线的表。保留旧文档和指纹，修好后 F9 可重新比较。
+                    var nextFingerprints = new Dictionary<string, string>(_fileFingerprints, StringComparer.OrdinalIgnoreCase);
+                    foreach (string key in changedKeys)
                     {
-                        _acceptedFiles = candidate;
-                        _fileFingerprints = nextFingerprints;
-                        return JsonHotReloadResult.Skip(parseErrors > 0
-                            ? "只有无效变更，已保留旧注册"
-                            : "文件内容语义未变化");
+                        if (rejected.Contains(key)) continue;
+                        string name = current.TryGetValue(key, out CfgFileDescriptor file)
+                            ? file.ConfigName : _acceptedFiles[key].ConfigName;
+                        if (blocked.Contains(name))
+                        {
+                            if (_acceptedFiles.TryGetValue(key, out AcceptedCfgFile old)) candidate[key] = old;
+                            else candidate.Remove(key);
+                        }
+                        else if (file == null) nextFingerprints.Remove(key);
+                        else nextFingerprints[key] = file.Fingerprint;
                     }
 
-                    // Validate the whole batch before touching either live map. F9 never
-                    // allocates IDs, writes the registry or rebuilds CommonEvtMgr.
-                    CollisionPlan startup = EventIdCompatibilityService.StartupPlan;
-                    HashSet<string> changedTables = null;
-                    if (startup != null || EventIdCompatibilityService.Standalone)
+                    var orderedKeys = orderedFiles.Select(file => file.Key).ToList();
+                    bool rebuild = !blocked.Contains("MapCfg") && (_retryFloors ||
+                        (affected.Count > 0 && (PluginConfig.MapExtend?.Value == true ||
+                        PluginConfig.MapFloorHierarchyExtension?.Value == true || MapExtendCompatibility.FloorProvider != null)));
+                    if (affected.Count > 0 || rebuild)
                     {
-                        changedTables = new HashSet<string>(changes.Select(change => change.ConfigName), StringComparer.Ordinal);
-                        try { CheckCompatibility(startup, changes, changedTables, candidate); }
-                        catch (InvalidOperationException ex)
+                        CollisionPlan startup = EventIdCompatibilityService.StartupPlan;
+                        if (startup != null || EventIdCompatibilityService.Standalone)
                         {
-                            return JsonHotReloadResult.Failed("修改涉及事件 ID 兼容，请重启游戏。普通 CFG 未写入：" + ex.Message);
+                            try { CheckCompatibility(startup, changes, affected, candidate); }
+                            catch (InvalidOperationException ex)
+                            {
+                                return JsonHotReloadResult.Failed("修改涉及事件 ID 兼容，请重启游戏。普通 CFG 未写入：" + ex.Message);
+                            }
                         }
+                        ReloadPlan plan = BuildPlan(orderedFiles, candidate, startup, affected);
+                        ApplyPlan(plan, affected, () =>
+                        {
+                            if (affected.Contains("FuncCfg")) MapExtendCompatibility.EnsureActiveFunction();
+                            if (rebuild) RebuildMapFloors(orderedKeys, candidate);
+                        });
+                        if (rebuild) _retryFloors = false;
+                        foreach (string key in MissingBaseline.Keys.Where(k => affected.Contains(MissingBaseline[k])).ToArray())
+                            MissingBaseline.Remove(key);
                     }
-                    ReloadPlan plan = BuildPlan(orderedFiles, candidate, startup, changedTables);
-                    ApplyPlan(plan, changedTables);
-                    MapExtendCompatibility.EnsureActiveFunction();
-                    if (PluginConfig.MapExtend?.Value == true ||
-                        PluginConfig.MapFloorHierarchyExtension?.Value == true || MapExtendCompatibility.FloorProvider != null)
-                        TryRebuildMapFloors(orderedFiles, candidate, "热重载");
                     _acceptedFiles = candidate;
                     _fileFingerprints = nextFingerprints;
-                    _orderedFileKeys = orderedFiles.Select(file => file.Key).ToList();
+                    _orderedFileKeys = orderedKeys;
                     foreach (CfgFileChange change in changes)
                     {
                         PatchLog.Info(
@@ -187,11 +214,15 @@ namespace EC2BUnofficialPatch.Services
                             $"新增={FormatIds(change.Added)}, 修改={FormatIds(change.Modified)}, " +
                             $"删除={FormatIds(change.Removed)}, file={change.DisplayPath}");
                     }
+                    if (rejected.Count > 0)
+                        return JsonHotReloadResult.Failed($"解析失败={rejected.Count}，已应用有效变更={changes.Count}，" +
+                            "保留失败文件的旧数据，可修正后按 F9 重试");
+                    if (affected.Count == 0 && !rebuild) return JsonHotReloadResult.Skip("文件内容语义未变化");
                     int changedEntries = changes.Sum(change =>
                         change.Added.Count + change.Modified.Count + change.Removed.Count);
                     return JsonHotReloadResult.Completed(
                         changes.Count, changedEntries,
-                        $"变更文件={changes.Count}, 启用Mod={Sources.Count}, 解析错误={parseErrors}");
+                        $"变更文件={changes.Count}, 启用Mod={Sources.Count}, 解析错误={rejected.Count}");
                 }
                 catch (Exception exception)
                 {
@@ -204,28 +235,14 @@ namespace EC2BUnofficialPatch.Services
         {
             lock (SyncRoot)
             {
-                if (_baseMaps == null)
+                _retryFloors = true;
+                if (_baseMaps == null || _orderedFileKeys == null)
+                    throw new InvalidOperationException("地图配置基线不完整，保留原版地图数据");
+                if (MissingBaseline.ContainsValue("MapCfg"))
                     return MapFloorRebuildResult.Empty;
-                return RebuildMapFloors(_orderedFileKeys, _acceptedFiles);
-            }
-        }
-
-        private static void TryRebuildMapFloors(
-            IReadOnlyList<CfgFileDescriptor> orderedFiles,
-            IReadOnlyDictionary<string, AcceptedCfgFile> accepted,
-            string phase)
-        {
-            try
-            {
-                RebuildMapFloors(
-                    orderedFiles?.Select(file => file.Key).ToArray(),
-                    accepted);
-            }
-            catch (Exception exception)
-            {
-                PatchLog.Error(
-                    $"优化模块-地图子地点兼容{phase}重建失败，已保留重建前地图数据：" +
-                    DescribeError(exception));
+                MapFloorRebuildResult result = RebuildMapFloors(_orderedFileKeys, _acceptedFiles);
+                _retryFloors = false;
+                return result;
             }
         }
 
@@ -245,7 +262,7 @@ namespace EC2BUnofficialPatch.Services
 
                 var entries = new List<MapFloorCfgEntry>();
                 foreach (KeyValuePair<int, AcceptedCfgEntry> pair in file.Entries)
-                    entries.Add(new MapFloorCfgEntry(pair.Key, ReadFloors(pair.Value.Raw)));
+                    entries.Add(new MapFloorCfgEntry(pair.Key, pair.Value.OriginalFloors));
                 documents.Add(new MapFloorCfgDocument(file.ModId, entries));
             }
 
@@ -254,14 +271,6 @@ namespace EC2BUnofficialPatch.Services
                 documents,
                 PluginConfig.MapExtend?.Value == true,
                 PluginConfig.MapFloorHierarchyExtension?.Value == true);
-        }
-
-        private static IReadOnlyList<int> ReadFloors(JToken raw)
-        {
-            JToken floors = (raw as JObject)?["floors"];
-            if (floors == null || floors.Type == JTokenType.Null)
-                return null;
-            return floors.ToObject<List<int>>();
         }
 
         private static List<CfgFileDescriptor> DiscoverFiles()
@@ -328,11 +337,14 @@ namespace EC2BUnofficialPatch.Services
             JsonSerializer serializer = JsonSerializer.CreateDefault();
             foreach (JProperty property in document.Properties())
             {
-                if (!int.TryParse(property.Name, out int id))
-                    throw new InvalidDataException(
-                        $"CFG 条目 ID 不是整数：file={descriptor.DisplayPath}, id={property.Name}");
-                if (EventIdCompatibilityService.Applied && (entries.ContainsKey(id) || !(property.Value is JObject)))
-                    throw new InvalidDataException("CFG 条目重复或格式错误：" + property.Name);
+                if (!int.TryParse(property.Name, out int id) || entries.ContainsKey(id))
+                {
+                    if (EventIdCompatibilityService.Applied)
+                        throw new InvalidDataException("事件兼容 CFG 条目 ID 无效或重复：" + property.Name);
+                    continue; // 普通加载沿用原版首条优先。
+                }
+                if (EventIdCompatibilityService.Applied && !(property.Value is JObject))
+                    throw new InvalidDataException("CFG 条目格式错误：" + property.Name);
                 object typed;
                 try { typed = property.Value.ToObject(descriptor.ConfigType, serializer); }
                 catch (Exception exception)
@@ -381,8 +393,8 @@ namespace EC2BUnofficialPatch.Services
         private static void CheckCompatibility(CollisionPlan startup, List<CfgFileChange> changes,
             HashSet<string> tables, Dictionary<string, AcceptedCfgFile> candidate)
         {
-            if (tables.Overlaps(IncompleteTables))
-                throw new InvalidOperationException("启动时未能完整读取 " + string.Join(", ", tables.Intersect(IncompleteTables)));
+            if (tables.Overlaps(MissingBaseline.Values))
+                throw new InvalidOperationException("启动时未能完整读取 " + string.Join(", ", tables.Intersect(MissingBaseline.Values)));
 
             if (startup == null)
             {
@@ -423,7 +435,7 @@ namespace EC2BUnofficialPatch.Services
             var typedMaps = new Dictionary<string, Dictionary<int, object>>(StringComparer.Ordinal);
             foreach (CfgFileDescriptor descriptor in orderedFiles)
             {
-                if (changedTables != null && !changedTables.Contains(descriptor.ConfigName)) continue;
+                if (!changedTables.Contains(descriptor.ConfigName)) continue;
                 if (!accepted.TryGetValue(descriptor.Key, out AcceptedCfgFile file)) continue;
                 if (!rawMaps.TryGetValue(file.ConfigName, out Dictionary<int, object> raw))
                 {
@@ -454,16 +466,13 @@ namespace EC2BUnofficialPatch.Services
             return new ReloadPlan(rawMaps, typedMaps);
         }
 
-        private static void ApplyPlan(ReloadPlan plan, HashSet<string> changedTables)
+        private static void ApplyPlan(ReloadPlan plan, HashSet<string> affected, Action finalize)
         {
-            HashSet<string> affected = new HashSet<string>(
-                _appliedModIds?.Keys ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
-            affected.UnionWith(plan.TypedMaps.Keys);
-            if (changedTables != null) affected.IntersectWith(changedTables);
+            var nextIds = new Dictionary<string, HashSet<int>>(_appliedModIds, StringComparer.Ordinal);
             var rollback = new Dictionary<string, Dictionary<int, object>>(StringComparer.Ordinal);
             Dictionary<string, Dictionary<int, object>> liveRaw = ReadRawCfgMaps(_owner);
-            Dictionary<string, Dictionary<int, object>> rawRollback = liveRaw.ToDictionary(
-                pair => pair.Key, pair => new Dictionary<int, object>(pair.Value), StringComparer.Ordinal);
+            // 下方只替换整表引用，不修改旧字典中的条目。
+            var rawRollback = new Dictionary<string, Dictionary<int, object>>(liveRaw, liveRaw.Comparer);
             try
             {
                 foreach (string configName in affected)
@@ -477,8 +486,8 @@ namespace EC2BUnofficialPatch.Services
                         _baseMaps.TryGetValue(configName, out Dictionary<int, object> baseline);
                         foreach (int id in oldIds)
                         {
-                            if (changedTables != null && plan.TypedMaps.TryGetValue(configName, out var next) && next.ContainsKey(id))
-                                continue; // Surviving entries retain their dictionary slots.
+                            if (plan.TypedMaps.TryGetValue(configName, out var next) && next.ContainsKey(id))
+                                continue; // 保留现有条目的字典顺序。
                             if (baseline != null && baseline.TryGetValue(id, out object baseValue)) map[id] = baseValue;
                             else map.Remove(id);
                         }
@@ -488,17 +497,16 @@ namespace EC2BUnofficialPatch.Services
                         foreach (KeyValuePair<int, object> pair in replacements) map[pair.Key] = pair.Value;
                     }
                 }
-                if (changedTables == null) liveRaw.Clear();
-                else
-                    foreach (string name in affected)
-                        if (!plan.RawMaps.ContainsKey(name)) liveRaw.Remove("Config." + name);
-                foreach (KeyValuePair<string, Dictionary<int, object>> pair in plan.RawMaps)
-                    liveRaw["Config." + pair.Key] = pair.Value;
-                var nextIds = plan.TypedMaps.ToDictionary(
-                    pair => pair.Key, pair => new HashSet<int>(pair.Value.Keys), StringComparer.Ordinal);
-                if (changedTables != null)
-                    foreach (var previous in _appliedModIds)
-                        if (!affected.Contains(previous.Key)) nextIds.Add(previous.Key, previous.Value);
+                foreach (string name in affected)
+                {
+                    liveRaw.Remove("Config." + name);
+                    nextIds.Remove(name);
+                    if (!plan.RawMaps.TryGetValue(name, out Dictionary<int, object> raw)) continue;
+                    liveRaw["Config." + name] = raw;
+                    nextIds[name] = new HashSet<int>(raw.Keys);
+                }
+                // 子地点重建也属于本次提交，异常时恢复替换前的表，指纹仍保持旧值。
+                finalize();
                 _appliedModIds = nextIds;
             }
             catch
@@ -617,7 +625,14 @@ namespace EC2BUnofficialPatch.Services
         }
         private sealed class AcceptedCfgEntry
         {
-            internal AcceptedCfgEntry(JToken raw, object typed) { Raw = raw; Typed = typed; }
+            internal AcceptedCfgEntry(JToken raw, object typed)
+            {
+                Raw = raw;
+                Typed = typed;
+                if (typed is MapCfg map && map.floors != null)
+                    OriginalFloors = new List<int>(map.floors);
+            }
+            internal IReadOnlyList<int> OriginalFloors { get; }
             internal JToken Raw { get; }
             internal object Typed { get; }
         }
