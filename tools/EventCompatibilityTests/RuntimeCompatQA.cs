@@ -168,37 +168,28 @@ public sealed class CompatQaDriver : MonoBehaviour
         }
         Check(mgr.GetEvtSaveData(E,1)==7&&mgr.GetEvtSaveData(eb,1)==9,"both option outcomes remain isolated");
         Check(File.Exists(Path.Combine(Paths.ConfigPath,"StudentAge.EventCompat/id-map.json")),"persistent ID registry saved");
-        // Same provider invoked by F9: accepted documents, enhanced CFG and natural-event index.
+        // Direct provider check only. Startup owns IDs and index construction.
+        string registryFile=Path.Combine(Paths.ConfigPath,"StudentAge.EventCompat/id-map.json"),registry=File.ReadAllText(registryFile);
+        var eventOrder=Cfg.EvtCfgMap.Keys.ToArray();
+        var reload=AccessTools.Method(hotReload,"Reload");
+        string talkFile=Path.Combine(ModPath(A),"Cfgs/zh-cn/TalkCfg.json");
+        var talkDoc=JObject.Parse(File.ReadAllText(talkFile));
+        talkDoc[T.ToString()]["content"]="甲热重载";
+        File.WriteAllText(talkFile,talkDoc.ToString());
+        var result=(EC2BUnofficialPatch.Core.JsonHotReloadResult)reload.Invoke(null,null);
+        Check(result.Success&&!result.Skipped&&Cfg.TalkCfgMap[T].content=="甲热重载"&&Cfg.TalkCfgMap[tb].content.Contains("乙"),"F9 edits the owner without overwriting the alias");
+        Check(eventOrder.SequenceEqual(Cfg.EvtCfgMap.Keys),"dialogue edit retains event order");
         string eventFile=Path.Combine(ModPath(B),"Cfgs/zh-cn/EvtCfg.json");
         var document=JObject.Parse(File.ReadAllText(eventFile));
         document[E.ToString()]["title"]="乙热重载";
         document["7700009"]=JObject.FromObject(new EvtCfg{id=7700009,type=778,title="热重载新增",rate=1,maxcount=1});
         File.WriteAllText(eventFile,document.ToString());
-        var reload=AccessTools.Method(hotReload,"Reload");
-        var result=(EC2BUnofficialPatch.Core.JsonHotReloadResult)reload.Invoke(null,null);
-        Check(result.Success&&!result.Skipped,"UP F9 ordinary CFG provider applied changes: "+result.Message);
-        Check(Plugin.Resolve(B,"EvtCfg",E)==eb&&Cfg.EvtCfgMap[eb].title=="乙热重载"&&Cfg.EvtCfgMap[E].title.Contains("甲"),"F9 keeps alias identity and both events");
+        result=(EC2BUnofficialPatch.Core.JsonHotReloadResult)reload.Invoke(null,null);
+        Check(!result.Success&&result.Message.Contains("重启"),"F9 explains restart for mapped declarations");
+        Check(Plugin.Resolve(B,"EvtCfg",E)==eb&&Cfg.EvtCfgMap[eb].title.Contains("乙 ")&&!Cfg.EvtCfgMap.ContainsKey(7700009),"unsafe batch cannot replace live events");
+        Check(File.ReadAllText(registryFile)==registry&&eventOrder.SequenceEqual(Cfg.EvtCfgMap.Keys),"F9 keeps registry and order");
         Check(Cfg.EvtCfgMap[1].title.Contains(reverse?"乙":"甲"),"F9 preserves native override winner");
         Check(mgr.HasEventHappended(E)&&mgr.HasEventHappended(eb)&&mgr.GetEvtSaveData(eb,1)==9,"F9 retains event histories and effects");
-        mgr.RefreshEvt(778);var afterReload=new List<int>();while(mgr.GetEvtCntInQueue(778)>0)afterReload.Add(((ValueTuple<CommonEvtMgr.EvtQueueType,int>)dq.Invoke(mgr,new object[]{778})).Item2);
-        Check(afterReload.Contains(7700009),"F9 rebuilds natural event index for new rows");
-        string talkFile=Path.Combine(ModPath(B),"Cfgs/zh-cn/TalkCfg.json");string validTalk=File.ReadAllText(talkFile);File.WriteAllText(talkFile,"broken json");
-        document[E.ToString()]["title"]="乙有效变更";File.WriteAllText(eventFile,document.ToString());
-        result=(EC2BUnofficialPatch.Core.JsonHotReloadResult)reload.Invoke(null,null);
-        Check(result.Success&&Cfg.EvtCfgMap[eb].title=="乙有效变更"&&Cfg.TalkCfgMap[tb].content.Contains("乙"),"F9 retains last-good broken file while applying valid remapped changes");
-        File.WriteAllText(talkFile,validTalk);
-        string registryFile=Path.Combine(Paths.ConfigPath,"StudentAge.EventCompat/id-map.json"),registry=File.ReadAllText(registryFile);
-        document[eb.ToString()]=JObject.FromObject(new EvtCfg{id=eb,type=778,title="冲突",rate=1});File.WriteAllText(eventFile,document.ToString());
-        result=(EC2BUnofficialPatch.Core.JsonHotReloadResult)reload.Invoke(null,null);
-        Check(!result.Success&&Cfg.EvtCfgMap[eb].title=="乙有效变更"&&File.ReadAllText(registryFile)==registry,"F9 alias collision rolls back tables and durable mapping");
-        document.Remove(eb.ToString());File.WriteAllText(eventFile,document.ToString());
-        string firstFile=Path.Combine(ModPath(A),"Cfgs/zh-cn/EvtCfg.json");var first=JObject.Parse(File.ReadAllText(firstFile));
-        first["7700009"]=JObject.FromObject(new EvtCfg{id=7700009,type=778,title="失败事务中的新撞号",rate=1});File.WriteAllText(firstFile,first.ToString());
-        string typeFile=Path.Combine(ModPath(B),"Cfgs/zh-cn/EvtTypeCfg.json");var types=JObject.Parse(File.ReadAllText(typeFile));types["780"]=JObject.FromObject(new EvtTypeCfg{id=780,name="无效类型索引",type=null});File.WriteAllText(typeFile,types.ToString());
-        result=(EC2BUnofficialPatch.Core.JsonHotReloadResult)reload.Invoke(null,null);
-        Check(!result.Success&&!Cfg.EvtTypeCfgMap.ContainsKey(780)&&File.ReadAllText(registryFile)==registry&&Plugin.Resolve(A,"EvtCfg",7700009)==7700009,"F9 index failure rolls back maps and uncommitted aliases");
-        mgr.RefreshEvt(778);var afterFailure=new List<int>();while(mgr.GetEvtCntInQueue(778)>0)afterFailure.Add(((ValueTuple<CommonEvtMgr.EvtQueueType,int>)dq.Invoke(mgr,new object[]{778})).Item2);
-        Check(afterFailure.Contains(7700009),"F9 rollback restores the prior natural event index");
         File.WriteAllText(Path.Combine(output,"runtime-ids.json"),JsonConvert.SerializeObject(new { E,eb,F,fb,D,db,T,tb,O,ob },Formatting.Indented));
     }
 }

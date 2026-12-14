@@ -5,7 +5,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using EC2BUnofficialPatch.Services.EventCompatibility;
 
-class LogicTests
+partial class LogicTests
 {
     static int count;
     static void Check(bool pass,string label){if(!pass)throw new Exception(label);count++;Console.WriteLine("PASS "+label);}
@@ -72,6 +72,19 @@ class LogicTests
             Check(merged.Count==3&&merged.ContainsKey(70001)&&merged.ContainsKey(e),"two added stories and exactly one override after native merge");
             Check((int)merged[1]["talkId"][0]==p.Own(order[0].Id,"TalkCfg",70002),"original override winner follows native enabled order");
         }
+        ReservationTests();
+        ReferenceTests(a,e,t,o);
+        RegistryTests();
         Console.WriteLine("LOGIC_TESTS_OK "+count);
+        int total = count;
+        foreach (string mode in new[] { "active", "disabled", "damaged", "write-failure", "replace-failure", "standalone" })
+        {
+            // A fresh set of UP statics for each simulated process startup.
+            var context = new System.Runtime.Loader.AssemblyLoadContext(mode, isCollectible: true);
+            var suite = context.LoadFromAssemblyPath(typeof(LogicTests).Assembly.Location).GetType("LogicTests");
+            total += (int)suite.GetMethod("RunProvider").Invoke(null, new object[] { mode });
+            context.Unload();
+        }
+        Console.WriteLine("ALL_TESTS_OK "+total);
     }
 }

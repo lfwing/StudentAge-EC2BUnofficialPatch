@@ -368,6 +368,15 @@ namespace EC2BUnofficialPatch.Core
             UpdateService.Stop();
             try
             {
+                Services.EventCompatibility.EventIdCompatibilityService.Shutdown();
+            }
+            catch (Exception exception)
+            {
+                PatchLog.Exception("机制模块-事件兼容缓存清理失败", exception);
+            }
+
+            try
+            {
                 LFBetterAudio.Plugin.Shutdown();
             }
             catch (Exception exception)

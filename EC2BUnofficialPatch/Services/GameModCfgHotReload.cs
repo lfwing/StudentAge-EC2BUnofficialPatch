@@ -34,6 +34,7 @@ namespace EC2BUnofficialPatch.Services
         private static Dictionary<string, string> _fileFingerprints;
         private static List<string> _orderedFileKeys;
         private static ModCtrl _owner;
+        private static readonly HashSet<string> IncompleteTables = new HashSet<string>(StringComparer.Ordinal);
 
         internal static void RecordSource(ulong modId, string originalCfgPath)
         {
@@ -71,13 +72,17 @@ namespace EC2BUnofficialPatch.Services
                 _fileFingerprints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 try
                 {
-                    List<CfgFileDescriptor> files = DiscoverFiles();
+                    List<CfgFileDescriptor> files = EventIdCompatibilityService.TakeStartupFiles() ?? DiscoverFiles();
                     _orderedFileKeys = files.Select(file => file.Key).ToList();
                     foreach (CfgFileDescriptor file in files)
                     {
                         _fileFingerprints[file.Key] = file.Fingerprint;
                         try { _acceptedFiles[file.Key] = ParseFile(file); }
-                        catch { /* 原版已处理启动错误；这里只建立有效基线。 */ }
+                        catch
+                        {
+                            // Never rebuild a mapped table from an incomplete set of originals.
+                            IncompleteTables.Add(file.ConfigName);
+                        }
                     }
                     PatchLog.Info(
                         "优化模块-.json热重载已捕获原版 CFG 基线：" +
@@ -101,7 +106,6 @@ namespace EC2BUnofficialPatch.Services
                     return JsonHotReloadResult.Skip("当前没有已启用 Mod 的 CFG 来源");
                 try
                 {
-                    EventIdCompatibilityService.EnsureReloadSupported();
                     List<CfgFileDescriptor> orderedFiles = DiscoverFiles();
                     Dictionary<string, CfgFileDescriptor> current = orderedFiles.ToDictionary(
                         file => file.Key, StringComparer.OrdinalIgnoreCase);
@@ -153,8 +157,21 @@ namespace EC2BUnofficialPatch.Services
                             : "文件内容语义未变化");
                     }
 
-                    ReloadPlan plan = BuildPlan(orderedFiles, candidate);
-                    ApplyPlan(plan);
+                    // Validate the whole batch before touching either live map. F9 never
+                    // allocates IDs, writes the registry or rebuilds CommonEvtMgr.
+                    CollisionPlan startup = EventIdCompatibilityService.StartupPlan;
+                    HashSet<string> changedTables = null;
+                    if (startup != null || EventIdCompatibilityService.Standalone)
+                    {
+                        changedTables = new HashSet<string>(changes.Select(change => change.ConfigName), StringComparer.Ordinal);
+                        try { CheckCompatibility(startup, changes, changedTables, candidate); }
+                        catch (InvalidOperationException ex)
+                        {
+                            return JsonHotReloadResult.Failed("修改涉及事件 ID 兼容，请重启游戏。普通 CFG 未写入：" + ex.Message);
+                        }
+                    }
+                    ReloadPlan plan = BuildPlan(orderedFiles, candidate, startup, changedTables);
+                    ApplyPlan(plan, changedTables);
                     MapExtendCompatibility.EnsureActiveFunction();
                     if (PluginConfig.MapExtend?.Value == true ||
                         PluginConfig.MapFloorHierarchyExtension?.Value == true || MapExtendCompatibility.FloorProvider != null)
@@ -254,27 +271,31 @@ namespace EC2BUnofficialPatch.Services
             {
                 string effectivePath = source.OriginalPath;
                 var enhancedSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (ModCfgOverridePatches.TryBuildOverlay(
-                    source.ModId, source.OriginalPath,
-                    out string overlayPath, out List<CfgOverlayDecision> decisions))
-                {
+                // Preflight compatibility edits using the same source selection as
+                // startup, without deleting or recreating even the overlay cache.
+                bool readOnly = EventIdCompatibilityService.Applied || EventIdCompatibilityService.Standalone;
+                List<CfgOverlayDecision> decisions;
+                if (readOnly) decisions = ModCfgOverridePatches.SelectOverrides(source.OriginalPath);
+                else if (ModCfgOverridePatches.TryBuildOverlay(source.ModId, source.OriginalPath,
+                    out string overlayPath, out decisions))
                     effectivePath = overlayPath;
-                    foreach (CfgOverlayDecision decision in decisions)
-                        enhancedSources[decision.CanonicalFileName] = decision.SourcePath;
-                }
-                if (!Directory.Exists(effectivePath)) continue;
+                foreach (CfgOverlayDecision decision in decisions)
+                    enhancedSources[decision.CanonicalFileName] = decision.SourcePath;
 
-                foreach (string effectiveFile in Directory.GetFiles(
-                    effectivePath, "*Cfg.json", SearchOption.TopDirectoryOnly))
+                IEnumerable<string> names = Directory.Exists(effectivePath)
+                    ? Directory.GetFiles(effectivePath, "*Cfg.json", SearchOption.TopDirectoryOnly).Select(Path.GetFileName)
+                    : Enumerable.Empty<string>();
+                if (readOnly)
+                    names = names.Where(name => !enhancedSources.ContainsKey(name)).Concat(enhancedSources.Keys);
+                foreach (string fileName in names)
                 {
-                    string fileName = Path.GetFileName(effectiveFile);
-                    string configName = Path.GetFileNameWithoutExtension(effectiveFile);
+                    string configName = Path.GetFileNameWithoutExtension(fileName);
                     Type configType = typeof(Cfg).Assembly.GetType("Config." + configName, false, false);
                     if (configType == null || ResolveCfgMapProperty(configName) == null) continue;
                     string displayPath = enhancedSources.TryGetValue(fileName, out string enhanced)
                         ? enhanced : Path.Combine(source.OriginalPath, fileName);
                     string content;
-                    try { content = File.ReadAllText(effectiveFile); }
+                    try { content = File.ReadAllText(readOnly ? displayPath : Path.Combine(effectivePath, fileName)); }
                     catch (Exception exception)
                     {
                         throw new IOException(
@@ -290,7 +311,12 @@ namespace EC2BUnofficialPatch.Services
         private static AcceptedCfgFile ParseFile(CfgFileDescriptor descriptor)
         {
             JObject document;
-            try { document = JObject.Parse(descriptor.Content); }
+            try
+            {
+                document = EventIdCompatibilityService.Applied
+                    ? EventIdCompatibilityService.ParseSource(descriptor.Content)
+                    : JObject.Parse(descriptor.Content);
+            }
             catch (Exception exception)
             {
                 throw new InvalidDataException(
@@ -305,6 +331,8 @@ namespace EC2BUnofficialPatch.Services
                 if (!int.TryParse(property.Name, out int id))
                     throw new InvalidDataException(
                         $"CFG 条目 ID 不是整数：file={descriptor.DisplayPath}, id={property.Name}");
+                if (EventIdCompatibilityService.Applied && (entries.ContainsKey(id) || !(property.Value is JObject)))
+                    throw new InvalidDataException("CFG 条目重复或格式错误：" + property.Name);
                 object typed;
                 try { typed = property.Value.ToObject(descriptor.ConfigType, serializer); }
                 catch (Exception exception)
@@ -350,29 +378,52 @@ namespace EC2BUnofficialPatch.Services
                 added, modified, removed);
         }
 
+        private static void CheckCompatibility(CollisionPlan startup, List<CfgFileChange> changes,
+            HashSet<string> tables, Dictionary<string, AcceptedCfgFile> candidate)
+        {
+            if (tables.Overlaps(IncompleteTables))
+                throw new InvalidOperationException("启动时未能完整读取 " + string.Join(", ", tables.Intersect(IncompleteTables)));
+
+            if (startup == null)
+            {
+                // Standalone owns the mappings. Only rebuild tables that cannot
+                // contain transformed declarations or references, including deletions.
+                if (tables.Overlaps(CollisionPlan.Tables))
+                    throw new InvalidOperationException("独立事件兼容 DLL 管理事件、对白和选项。");
+                foreach (var source in _acceptedFiles.Values.Concat(candidate.Values))
+                {
+                    if (!tables.Contains(source.ConfigName)) continue;
+                    foreach (var entry in source.Entries.Values)
+                        if (entry.Raw is JObject row)
+                            ReferenceRules.Rewrite(source.ConfigName, row, (target, id) => id <= 1 ? id :
+                                throw new InvalidOperationException(source.DisplayPath));
+                }
+                return;
+            }
+
+            foreach (var change in changes)
+            {
+                string mod = change.ModId.ToString();
+                candidate.TryGetValue(mod + "|" + change.ConfigName, out var file);
+                foreach (int id in change.Added)
+                    startup.CheckEdit(mod, change.ConfigName, id, true, (JObject)file.Entries[id].Raw);
+                foreach (int id in change.Removed)
+                    startup.CheckEdit(mod, change.ConfigName, id, true, null);
+                foreach (int id in change.Modified)
+                    startup.CheckEdit(mod, change.ConfigName, id, false, (JObject)file.Entries[id].Raw);
+            }
+        }
+
         private static ReloadPlan BuildPlan(
             IReadOnlyList<CfgFileDescriptor> orderedFiles,
-            IReadOnlyDictionary<string, AcceptedCfgFile> accepted)
+            IReadOnlyDictionary<string, AcceptedCfgFile> accepted,
+            CollisionPlan startup, HashSet<string> changedTables)
         {
-            var mods = new List<ModInput>();
-            foreach (var group in orderedFiles.GroupBy(file => file.ModId))
-            {
-                var mod = new ModInput { Id = group.Key.ToString() };
-                foreach (CfgFileDescriptor descriptor in group)
-                {
-                    if (!accepted.TryGetValue(descriptor.Key, out AcceptedCfgFile file)) continue;
-                    var document = new JObject();
-                    foreach (var row in file.Entries)
-                        document.Add(row.Key.ToString(), row.Value.Raw.DeepClone());
-                    mod.Tables.Add(file.ConfigName, document);
-                }
-                mods.Add(mod);
-            }
-            CollisionPlan compatibility = EventIdCompatibilityService.PrepareReload(mods);
             var rawMaps = new Dictionary<string, Dictionary<int, object>>(StringComparer.Ordinal);
             var typedMaps = new Dictionary<string, Dictionary<int, object>>(StringComparer.Ordinal);
             foreach (CfgFileDescriptor descriptor in orderedFiles)
             {
+                if (changedTables != null && !changedTables.Contains(descriptor.ConfigName)) continue;
                 if (!accepted.TryGetValue(descriptor.Key, out AcceptedCfgFile file)) continue;
                 if (!rawMaps.TryGetValue(file.ConfigName, out Dictionary<int, object> raw))
                 {
@@ -381,47 +432,38 @@ namespace EC2BUnofficialPatch.Services
                     typedMaps[file.ConfigName] = new Dictionary<int, object>();
                 }
                 Dictionary<int, object> typed = typedMaps[file.ConfigName];
-                if (compatibility != null)
+                string mod = startup == null ? null : file.ModId.ToString();
+                foreach (KeyValuePair<int, AcceptedCfgEntry> pair in file.Entries)
                 {
-                    foreach (JProperty row in compatibility.Output[file.ModId.ToString()][file.ConfigName].Properties())
+                    // An untouched row in the same table may still require its startup view.
+                    int id = startup?.Own(mod, file.ConfigName, pair.Key) ?? pair.Key;
+                    if (raw.ContainsKey(id)) continue;
+                    if (startup != null && startup.Transformed.TryGetValue(
+                        CollisionPlan.Key(mod, file.ConfigName, pair.Key), out JObject frozen))
                     {
-                        int id = int.Parse(row.Name);
-                        if (raw.ContainsKey(id)) continue;
-                        raw[id] = row.Value.DeepClone();
-                        typed[id] = row.Value.ToObject(descriptor.ConfigType)
-                            ?? throw new InvalidDataException("事件兼容 CFG 反序列化为空：" + descriptor.DisplayPath);
+                        raw[id] = frozen.DeepClone();
+                        typed[id] = frozen.ToObject(descriptor.ConfigType);
                     }
-                }
-                else
-                {
-                    foreach (KeyValuePair<int, AcceptedCfgEntry> pair in file.Entries)
+                    else
                     {
-                        if (raw.ContainsKey(pair.Key)) continue;
-                        raw[pair.Key] = pair.Value.Raw.DeepClone();
-                        typed[pair.Key] = pair.Value.Typed;
+                        raw[id] = pair.Value.Raw.DeepClone();
+                        typed[id] = pair.Value.Typed;
                     }
                 }
             }
-            return new ReloadPlan(rawMaps, typedMaps, compatibility);
+            return new ReloadPlan(rawMaps, typedMaps);
         }
 
-        private static void ApplyPlan(ReloadPlan plan)
+        private static void ApplyPlan(ReloadPlan plan, HashSet<string> changedTables)
         {
             HashSet<string> affected = new HashSet<string>(
                 _appliedModIds?.Keys ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
             affected.UnionWith(plan.TypedMaps.Keys);
+            if (changedTables != null) affected.IntersectWith(changedTables);
             var rollback = new Dictionary<string, Dictionary<int, object>>(StringComparer.Ordinal);
             Dictionary<string, Dictionary<int, object>> liveRaw = ReadRawCfgMaps(_owner);
             Dictionary<string, Dictionary<int, object>> rawRollback = liveRaw.ToDictionary(
                 pair => pair.Key, pair => new Dictionary<int, object>(pair.Value), StringComparer.Ordinal);
-            // Rebuild only the event lookup index, never Init/Load (which replace player history).
-            var eventManager = plan.Compatibility == null ? null :
-                AccessTools.Field(typeof(Sdk.Singleton<CommonEvtMgr>), "ins")?.GetValue(null) as CommonEvtMgr;
-            FieldInfo indexField = AccessTools.Field(typeof(CommonEvtMgr), "evtDict");
-            FieldInfo typesField = AccessTools.Field(typeof(CommonEvtMgr), "enableEvtTypes");
-            var oldIndex = eventManager == null ? null : new Dictionary<int, List<int>>(
-                (Dictionary<int, List<int>>)indexField.GetValue(eventManager));
-            var oldTypes = eventManager == null ? null : new List<int>((List<int>)typesField.GetValue(eventManager));
             try
             {
                 foreach (string configName in affected)
@@ -435,6 +477,8 @@ namespace EC2BUnofficialPatch.Services
                         _baseMaps.TryGetValue(configName, out Dictionary<int, object> baseline);
                         foreach (int id in oldIds)
                         {
+                            if (changedTables != null && plan.TypedMaps.TryGetValue(configName, out var next) && next.ContainsKey(id))
+                                continue; // Surviving entries retain their dictionary slots.
                             if (baseline != null && baseline.TryGetValue(id, out object baseValue)) map[id] = baseValue;
                             else map.Remove(id);
                         }
@@ -444,15 +488,18 @@ namespace EC2BUnofficialPatch.Services
                         foreach (KeyValuePair<int, object> pair in replacements) map[pair.Key] = pair.Value;
                     }
                 }
-                liveRaw.Clear();
+                if (changedTables == null) liveRaw.Clear();
+                else
+                    foreach (string name in affected)
+                        if (!plan.RawMaps.ContainsKey(name)) liveRaw.Remove("Config." + name);
                 foreach (KeyValuePair<string, Dictionary<int, object>> pair in plan.RawMaps)
                     liveRaw["Config." + pair.Key] = pair.Value;
-                var nextModIds = plan.TypedMaps.ToDictionary(
+                var nextIds = plan.TypedMaps.ToDictionary(
                     pair => pair.Key, pair => new HashSet<int>(pair.Value.Keys), StringComparer.Ordinal);
-                if (eventManager != null)
-                    AccessTools.Method(typeof(CommonEvtMgr), "InitEvtCfg").Invoke(eventManager, null);
-                EventIdCompatibilityService.Commit(plan.Compatibility);
-                _appliedModIds = nextModIds;
+                if (changedTables != null)
+                    foreach (var previous in _appliedModIds)
+                        if (!affected.Contains(previous.Key)) nextIds.Add(previous.Key, previous.Value);
+                _appliedModIds = nextIds;
             }
             catch
             {
@@ -466,11 +513,6 @@ namespace EC2BUnofficialPatch.Services
                 liveRaw.Clear();
                 foreach (KeyValuePair<string, Dictionary<int, object>> pair in rawRollback)
                     liveRaw[pair.Key] = pair.Value;
-                if (eventManager != null)
-                {
-                    indexField.SetValue(eventManager, oldIndex);
-                    typesField.SetValue(eventManager, oldTypes);
-                }
                 throw;
             }
         }
@@ -507,7 +549,7 @@ namespace EC2BUnofficialPatch.Services
             return result;
         }
 
-        private static PropertyInfo ResolveCfgMapProperty(string configName) => typeof(Cfg).GetProperty(
+        internal static PropertyInfo ResolveCfgMapProperty(string configName) => typeof(Cfg).GetProperty(
             configName + "Map", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
         private static IDictionary GetCfgMap(string configName) =>
             ResolveCfgMapProperty(configName)?.GetValue(null, null) as IDictionary;
@@ -548,7 +590,7 @@ namespace EC2BUnofficialPatch.Services
             internal ulong ModId { get; }
             internal string OriginalPath { get; }
         }
-        private sealed class CfgFileDescriptor
+        internal sealed class CfgFileDescriptor
         {
             internal CfgFileDescriptor(ulong modId, string configName, Type configType, string displayPath, string content)
             {
@@ -595,9 +637,8 @@ namespace EC2BUnofficialPatch.Services
         }
         private sealed class ReloadPlan
         {
-            internal ReloadPlan(Dictionary<string, Dictionary<int, object>> rawMaps, Dictionary<string, Dictionary<int, object>> typedMaps, CollisionPlan compatibility)
-            { RawMaps = rawMaps; TypedMaps = typedMaps; Compatibility = compatibility; }
-            internal CollisionPlan Compatibility { get; }
+            internal ReloadPlan(Dictionary<string, Dictionary<int, object>> rawMaps, Dictionary<string, Dictionary<int, object>> typedMaps)
+            { RawMaps = rawMaps; TypedMaps = typedMaps; }
             internal Dictionary<string, Dictionary<int, object>> RawMaps { get; }
             internal Dictionary<string, Dictionary<int, object>> TypedMaps { get; }
         }

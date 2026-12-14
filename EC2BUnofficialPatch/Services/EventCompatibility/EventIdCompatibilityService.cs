@@ -21,8 +21,9 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
         private static bool _attempted;
         private static bool _standalone;
         private static CollisionPlan _plan;
-        private static Dictionary<string, HashSet<int>> _baseline;
-        private static readonly Dictionary<string, string> PathsByMod = new Dictionary<string, string>();
+        private static CompatibilityCache _cache;
+        private static List<GameModCfgHotReload.CfgFileDescriptor> _startupFiles;
+        private static Dictionary<string, string> PathsByMod;
 
         // Deliberately retain the standalone prototype's durable identity registry.
         private static string RegistryPath => Path.Combine(Paths.ConfigPath, "StudentAge.EventCompat", "id-map.json");
@@ -34,7 +35,7 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
             _standalone = AppDomain.CurrentDomain.GetAssemblies().Any(assembly =>
                 assembly.GetType("StudentAge.EventCompat.Plugin", false) != null);
             if (_standalone)
-                PatchLog.Warning("机制模块-检测到独立事件兼容补丁，UP 不重复映射；普通 CFG 热重载暂停。请移除独立 DLL，开启 UP 的多mod事件ID兼容并重启。");
+                PatchLog.Warning("机制模块-检测到独立事件兼容补丁，UP 不重复映射；涉及事件引用的普通 CFG 修改需重启。请移除独立 DLL，开启 UP 的多mod事件ID兼容并重启。");
             else if (_enabled)
                 PatchLog.Registration("机制模块-多mod事件ID兼容已启用：新增事件隔离，原版/DLC覆盖保持原规则。");
         }
@@ -49,7 +50,7 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
                 catch (Exception exception)
                 {
                     _plan = null;
-                    PathsByMod.Clear();
+                    PathsByMod = null;
                     PatchLog.Error("机制模块-事件ID兼容未应用，本次保留原版加载规则；请修复后重启：" + exception);
                 }
             }
@@ -61,6 +62,9 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
 
         private static void Prepare(ModCtrl loader, ulong currentId, string currentPath)
         {
+            var provider = Features.Mechanics.MapExtend.MapExtendCompatibility.CfgProvider;
+            if (provider != null && provider.Assembly != typeof(GameModCfgHotReload).Assembly)
+                throw new InvalidOperationException("普通 CFG 已由外部插件管理，无法保护重映射 ID，请先由 UP 加载。");
             var raw = AccessTools.Field(typeof(ModCtrl), "cfgMaps").GetValue(loader)
                 as Dictionary<string, Dictionary<int, object>>;
             if (raw == null || raw.Any(pair => pair.Value.Count != 0))
@@ -77,6 +81,7 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
             var ids = (loader.activeMods ?? new List<ulong>()).Distinct().ToList();
             if (!ids.Contains(currentId)) ids.Add(currentId);
             var mods = new List<ModInput>();
+            var files = new List<GameModCfgHotReload.CfgFileDescriptor>();
             foreach (ulong id in ids)
             {
                 string path = id == currentId ? currentPath : Path.Combine(ModDirectory(id), "Cfgs", "zh-cn");
@@ -88,75 +93,68 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
                 foreach (string file in Directory.GetFiles(path, "*Cfg.json", SearchOption.TopDirectoryOnly))
                 {
                     string table = Path.GetFileNameWithoutExtension(file);
-                    if (typeof(Cfg).Assembly.GetType("Config." + table) == null) continue;
-                    mod.Tables.Add(table, JObject.Parse(File.ReadAllText(file)));
+                    Type type = typeof(Cfg).Assembly.GetType("Config." + table);
+                    if (type == null) continue;
+                    string content = File.ReadAllText(file);
+                    mod.Tables.Add(table, ParseSource(content));
+                    if (provider != null && GameModCfgHotReload.ResolveCfgMapProperty(table) != null)
+                        files.Add(new GameModCfgHotReload.CfgFileDescriptor(id, table, type, file, content));
                 }
             }
-            IdRegistry saved = ReadRegistry();
-            var prepared = new CollisionPlan(mods, baseline, saved);
-            string cache = Path.Combine(Paths.CachePath, "EC2BUnofficialPatch", "EventCompatibility", Guid.NewGuid().ToString("N"));
-            var staged = new Dictionary<string, string>();
-            foreach (ModInput mod in mods)
+            Directory.CreateDirectory(Path.GetDirectoryName(RegistryPath));
+            using (new FileStream(RegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
-                string target = Path.Combine(cache, mod.Id, "Cfgs", "zh-cn");
-                Directory.CreateDirectory(target);
-                foreach (var table in prepared.Output[mod.Id])
-                    File.WriteAllText(Path.Combine(target, table.Key + ".json"), table.Value.ToString(Formatting.None));
-                staged.Add(mod.Id, target);
+                var cache = new CompatibilityCache(Path.Combine(Paths.CachePath, "EC2BUnofficialPatch", "EventCompatibility"));
+                try
+                {
+                    var store = new RegistryStore(RegistryPath);
+                    var prepared = new CollisionPlan(mods, baseline, store.Saved);
+                    var staged = new Dictionary<string, string>();
+                    foreach (ModInput mod in mods)
+                    {
+                        string target = Path.Combine(cache.DirectoryPath, mod.Id, "Cfgs", "zh-cn");
+                        Directory.CreateDirectory(target);
+                        foreach (var table in prepared.Output[mod.Id])
+                            File.WriteAllText(Path.Combine(target, table.Key + ".json"), table.Value.ToString(Formatting.None));
+                        staged.Add(mod.Id, target);
+                    }
+                    store.Commit(prepared.Registry);
+                    prepared.Output.Clear();
+                    if (provider == null) prepared.Transformed.Clear();
+                    PathsByMod = staged;
+                    _startupFiles = files;
+                    _cache = cache;
+                    _plan = prepared;
+                }
+                catch { cache.Dispose(); throw; }
             }
-            Commit(prepared);
-            _baseline = baseline;
-            foreach (var pair in staged) PathsByMod.Add(pair.Key, pair.Value);
-            PatchLog.Info("机制模块-事件兼容计划应用：重映射=" + prepared.Report.Count(line => line.StartsWith("REMAP ")));
+            PatchLog.Info("机制模块-事件兼容计划应用：重映射=" + _plan.Report.Count(line => line.StartsWith("REMAP ")));
         }
 
         private static string ModDirectory(ulong id) => Sdk.PlatformAPI.Platform.Current.GetModInstallPath(id.ToString());
 
-        private static IdRegistry ReadRegistry()
+        internal static JObject ParseSource(string content) =>
+            JObject.Parse(content, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+
+        internal static List<GameModCfgHotReload.CfgFileDescriptor> TakeStartupFiles()
         {
-            if (!File.Exists(RegistryPath) && File.Exists(RegistryPath + ".created"))
-                throw new InvalidOperationException("固定 ID 映射丢失，请恢复 id-map.json；禁止为既有存档自动重分配。");
-            return File.Exists(RegistryPath)
-                ? JsonConvert.DeserializeObject<IdRegistry>(File.ReadAllText(RegistryPath))
-                    ?? throw new InvalidOperationException("ID 映射文件为空")
-                : new IdRegistry();
+            var files = _startupFiles;
+            _startupFiles = null;
+            return files;
         }
 
-        internal static void EnsureReloadSupported()
+        internal static void Shutdown()
         {
-            if (_standalone) throw new InvalidOperationException("独立事件兼容 DLL 不支持 UP CFG 热重载；请迁移到 UP 后重启。");
-            if (_enabled && _plan == null) throw new InvalidOperationException("事件兼容启动计划未生效，拒绝在本局中途改变 ID 规则。");
+            _startupFiles = null;
+            PathsByMod = null;
+            _plan = null;
+            _attempted = false;
+            _cache?.Dispose();
+            _cache = null;
         }
 
-        /// <summary>Inputs are the accepted, untransformed documents, including last-good invalid-file fallbacks.</summary>
-        internal static CollisionPlan PrepareReload(IList<ModInput> mods)
-        {
-            EnsureReloadSupported();
-            if (!_enabled) return null;
-            // Also detects an externally removed/corrupted registry instead of silently recreating it.
-            IdRegistry disk = ReadRegistry();
-            if (JsonConvert.SerializeObject(disk) != JsonConvert.SerializeObject(_plan.Registry))
-                throw new InvalidOperationException("ID 映射在运行中被修改，请恢复后重启。");
-            return new CollisionPlan(mods, _baseline, _plan.Registry);
-        }
-
-        internal static void Commit(CollisionPlan prepared)
-        {
-            if (prepared == null) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(RegistryPath));
-            string json = JsonConvert.SerializeObject(prepared.Registry, Formatting.Indented);
-            // Marker precedes the durable write: a crash cannot silently reset existing identities.
-            if (!File.Exists(RegistryPath + ".created"))
-                File.WriteAllText(RegistryPath + ".created", "Keep id-map.json with saves; do not regenerate IDs for an existing playthrough.");
-            if (!File.Exists(RegistryPath) || File.ReadAllText(RegistryPath) != json)
-            {
-                string temp = RegistryPath + ".tmp";
-                File.WriteAllText(temp, json);
-                if (File.Exists(RegistryPath)) File.Replace(temp, RegistryPath, RegistryPath + ".bak");
-                else File.Move(temp, RegistryPath);
-            }
-            _plan = prepared;
-        }
+        internal static CollisionPlan StartupPlan => _plan;
+        internal static bool Standalone => _standalone;
 
         internal static int Resolve(ulong modId, string table, int id) => _plan?.Resolve(modId.ToString(), table, id) ?? id;
     }

@@ -1,15 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
 using Newtonsoft.Json.Linq;
 
 namespace EC2BUnofficialPatch.Services.EventCompatibility
 {
     internal static class ReferenceRules
     {
-        static readonly Dictionary<string, string> Direct = new Dictionary<string, string>();
-        static readonly HashSet<string> Conditions = new HashSet<string>(new[] { "cond", "conds", "condition", "precondition", "check", "stateCond", "demand", "interactable", "unlock", "appearCond", "unlockCond", "interactCond", "impossible", "gaozhongCond" });
-        static readonly HashSet<string> Effects = new HashSet<string>(new[] { "effect", "Effect", "effects", "effect1", "effect2", "effect3", "effect4", "effect5", "cost", "reward", "fail", "win", "success", "usingEffect", "beginEffect", "endEffect", "fixedEffects", "gameEffect", "buff", "debuff" });
+        static readonly Dictionary<string, string> Direct = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> Conditions = new HashSet<string>(new[] { "cond", "conds", "condition", "precondition", "check", "stateCond", "demand", "interactable", "unlock", "appearCond", "unlockCond", "interactCond", "impossible", "gaozhongCond" }, StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> Effects = new HashSet<string>(new[] { "effect", "effects", "effect1", "effect2", "effect3", "effect4", "effect5", "cost", "reward", "fail", "win", "success", "usingEffect", "beginEffect", "endEffect", "fixedEffects", "gameEffect", "buff", "debuff" }, StringComparer.OrdinalIgnoreCase);
         static ReferenceRules()
         {
             Add("EvtCfg", "talkId", "TalkCfg"); Add("EvtCfg", "options", "OptionCfg");
@@ -26,26 +27,58 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
             Add("TalkInputMinigameCfg", "talkId jumps", "TalkCfg");
         }
         static void Add(string table, string fields, string target) { foreach (string f in fields.Split(' ')) Direct[table + "." + f] = target; }
-        static int Int(JToken t) { return t != null && (t.Type == JTokenType.Integer || t.Type == JTokenType.Float) && (double)t == Math.Truncate((double)t) && (double)t >= int.MinValue && (double)t <= int.MaxValue ? (int)t : int.MinValue; }
-        static JToken Ids(JToken t, string table, Func<string, int, int> resolve)
+        // Json.NET matches public fields without regard to case and converts quoted numbers.
+        // Retain the original token for unrelated values and protocols.
+        static int Int(JToken token)
         {
-            if (t is JArray) return new JArray(((JArray)t).Select(x => Ids(x, table, resolve)));
-            int n = Int(t); return n == int.MinValue ? t.DeepClone() : new JValue(resolve(table, n));
+            if (token == null || (token.Type != JTokenType.Integer && token.Type != JTokenType.Float && token.Type != JTokenType.String))
+                return int.MinValue;
+            if (!double.TryParse(Convert.ToString(((JValue)token).Value, CultureInfo.InvariantCulture),
+                    NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double value) ||
+                value != Math.Truncate(value) || value < int.MinValue || value > int.MaxValue)
+                return int.MinValue;
+            return (int)value;
         }
+
+        internal static int RecordId(JObject record)
+        {
+            var field = record.Property("id", StringComparison.OrdinalIgnoreCase);
+            int id = Int(field?.Value);
+            if (id == int.MinValue) throw new InvalidOperationException("Missing or invalid config ID");
+            return id;
+        }
+
+        static void RewriteId(JToken token, string table, Func<string, int, int> resolve)
+        {
+            if (token is JArray array)
+            {
+                for (int i = 0; i < array.Count; i++) RewriteId(array[i], table, resolve);
+                return;
+            }
+            if (token.Type == JTokenType.Null) return;
+            int id = Int(token);
+            if (id == int.MinValue) throw new InvalidOperationException("Ambiguous ID at " + token.Path);
+            int runtime = resolve(table, id);
+            if (runtime != id) token.Replace(new JValue(runtime));
+        }
+
         static void At(JArray row, int pos, string table, Func<string, int, int> resolve)
         {
-            if (pos >= row.Count) return;
-            int n = Int(row[pos]); if (n != int.MinValue) row[pos] = resolve(table, n);
+            if (pos < row.Count) RewriteId(row[pos], table, resolve);
         }
         public static void Rewrite(string table, JObject record, Func<string, int, int> resolve)
         {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var p in record.Properties().ToArray())
             {
+                if (!seen.Add(p.Name)) throw new InvalidOperationException("Ambiguous CFG field: " + table + "." + p.Name);
                 string target;
-                if (Direct.TryGetValue(table + "." + p.Name, out target)) { if (p.Value.Type != JTokenType.Null) p.Value = Ids(p.Value, target, resolve); continue; }
+                if (Direct.TryGetValue(table + "." + p.Name, out target)) { RewriteId(p.Value, target, resolve); continue; }
                 if (!(p.Value is JArray)) continue;
                 bool dnd = table.StartsWith("DND", StringComparison.Ordinal);
-                bool condition = !dnd && Conditions.Contains(p.Name), effect = (!dnd || p.Name == "gameEffect") && Effects.Contains(p.Name);
+                bool condition = !dnd && Conditions.Contains(p.Name);
+                bool effect = dnd ? p.Name.Equals("gameEffect", StringComparison.OrdinalIgnoreCase) :
+                    Effects.Contains(p.Name) || (table == "ActionCfg" && p.Name.Equals("expReward", StringComparison.OrdinalIgnoreCase));
                 if (!condition && !effect) continue;
                 foreach (var item in (JArray)p.Value)
                 {
@@ -66,7 +99,7 @@ namespace EC2BUnofficialPatch.Services.EventCompatibility
                         {
                             // Native constructor also treats this slot as a value; rewriting it changes both meanings.
                             int id = row.Count > 3 ? Int(row[3]) : 0;
-                            if (id > 0 && resolve("EvtCfg", id) != id) throw new InvalidOperationException("Effect [50,10] has ambiguous event/value slot; explicit adaptation required");
+                            if (id == int.MinValue || (id > 0 && resolve("EvtCfg", id) != id)) throw new InvalidOperationException("Effect [50,10] has ambiguous event/value slot; explicit adaptation required");
                         }
                     }
                 }

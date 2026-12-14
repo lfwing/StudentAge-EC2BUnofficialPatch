@@ -348,4 +348,6 @@ object-normal、object-click 为独立原版FuncModel容器，FuncSubData.isOpen
 
 `CollisionPlan` 与 `ReferenceRules` 不依赖 Unity，可单独执行纯逻辑检查。前者维护所属关系、稳定别名和占位；后者只重写已核对的 CFG 字段/原版条件效果参数。独立插件遗留映射保留原路径，公开入口统一为 `Services.EventIdCompatibilityApi`。
 
-F9 的 `GameModCfgHotReload.BuildPlan` 接受未重写的最后有效文档，先按来源改号，再按原版先到优先规则合并。`ApplyPlan` 连同事件索引一起回滚，成功后提交注册表；不调用会覆盖玩家历史的 `CommonEvtMgr.Init/Load`。禁用时原热重载行为保持不变。
+启动计划把用于生成视图的原文交给 `CaptureBaseBeforeModMerge`。F9 不重读映射、不执行新计划，也不调用 `CommonEvtMgr.InitEvtCfg`。普通 CFG 提供者先检查全部变化，再按变化表提交。需要重新分配、调整归属或重写引用时拒绝本批修改并提示重启。其他修改复用未变行的启动视图，在原字典位置更新已有记录。上游 F9 的注册、轮询、其他提供者和关闭兼容时的常规加载流程保持不变。
+
+`RegistryStore` 负责 v1 文件结构和原子替换，`CollisionPlan` 在分配前验证全部归属和别名占位。`CompatibilityCache` 用独占文件标记正在使用的目录，在准备失败、应用退出或下次启动时清理临时视图，映射独立保存。

@@ -126,17 +126,12 @@ namespace EC2BUnofficialPatch.Features.Mechanics
             }
         }
 
-        internal static bool TryBuildOverlay(
-            ulong modId,
-            string originalCfgPath,
-            out string overlayPath,
-            out List<CfgOverlayDecision> decisions)
+        internal static List<CfgOverlayDecision> SelectOverrides(string originalCfgPath)
         {
-            overlayPath = null;
-            decisions = new List<CfgOverlayDecision>();
+            var decisions = new List<CfgOverlayDecision>();
 
             if (!TryGetWorkshopModRoot(originalCfgPath, out string modRoot))
-                return false;
+                return decisions;
 
             CfgOverlayDecision loveDraw = TryCreateDecision(
                 originalCfgPath,
@@ -158,6 +153,17 @@ namespace EC2BUnofficialPatch.Features.Mechanics
             if (minigame != null)
                 decisions.Add(minigame);
 
+            return decisions;
+        }
+
+        internal static bool TryBuildOverlay(
+            ulong modId,
+            string originalCfgPath,
+            out string overlayPath,
+            out List<CfgOverlayDecision> decisions)
+        {
+            overlayPath = null;
+            decisions = SelectOverrides(originalCfgPath);
             if (decisions.Count == 0)
                 return false;
 

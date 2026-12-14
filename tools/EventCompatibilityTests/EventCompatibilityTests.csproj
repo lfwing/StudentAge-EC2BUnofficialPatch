@@ -2,8 +2,13 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
   <ItemGroup>
     <Compile Include="LogicTests.cs" />
-    <Compile Include="../../EC2BUnofficialPatch/Services/EventCompatibility/CollisionPlan.cs" />
-    <Compile Include="../../EC2BUnofficialPatch/Services/EventCompatibility/ReferenceRules.cs" />
+    <Compile Include="RegistryTests.cs;ProviderTests.cs;SyntheticHost.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Services/EventCompatibility/*.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Services/EventIdCompatibilityApi.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Services/GameModCfgHotReload.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Core/JsonHotReloadApi.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Features/Mechanics/ModCfgOverrideModule.cs" />
+    <Compile Include="../../EC2BUnofficialPatch/Features/Optimization/JsonHotReloadModule.cs" />
     <Reference Include="Newtonsoft.Json"><HintPath>$(MSBuildSDKsPath)/../Newtonsoft.Json.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
